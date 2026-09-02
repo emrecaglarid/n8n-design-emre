@@ -1,67 +1,72 @@
 <script setup lang="ts">
+import { N8nBadge, N8nIcon, N8nSwitch } from '@n8n/design-system';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-import { destinationLabel, type PreviewDestination, type TestChannelOption } from './surfaceDial';
+import { useDestinationsStore } from './destinations.store';
+import LiveSwitchDialog from './LiveSwitchDialog.vue';
+import {
+	destinationLabel,
+	type LiveChannelOption,
+	type PreviewDestination,
+	type TestChannelOption,
+} from './surfaceDial';
 
-/**
- * AI Trust prototype: the one control for where outputs go. Default is
- * Preview (nothing sent anywhere); Test destinations are defused channels
- * that only testers see; Live is visible but locked — it is earned through
- * publishing and a track record, never toggled here.
- */
 const props = withDefaults(
 	defineProps<{
 		modelValue: PreviewDestination;
 		/** Render for a dark backdrop (the preview stage) */
 		dark?: boolean;
+		nodeName?: string;
+		/** The stage says "Preview only"; the workflow card says "Preview here" */
+		previewLabel?: string;
 	}>(),
-	{ dark: false },
+	{ dark: false, nodeName: undefined, previewLabel: undefined },
 );
 
 const emit = defineEmits<{
 	'update:modelValue': [value: PreviewDestination];
+	'manage-reviewers': [];
 }>();
 
-const testChannels = ref<TestChannelOption[]>([
-	{ channel: 'invoice-agent-test' },
-	{ channel: 'tax-agent-test', private: true },
-]);
-
+const store = useDestinationsStore();
 const open = ref(false);
-const testSubmenuOpen = ref(false);
 const rootEl = ref<HTMLElement | null>(null);
-
-const triggerLabel = computed(() => destinationLabel(props.modelValue));
-
-function toggleOpen() {
-	open.value = !open.value;
-	if (!open.value) testSubmenuOpen.value = false;
-}
+const previewLabel = computed(() => props.previewLabel ?? destinationLabel({ kind: 'preview' }));
+const triggerLabel = computed(() =>
+	props.modelValue.kind === 'preview' ? previewLabel.value : destinationLabel(props.modelValue),
+);
 
 function close() {
 	open.value = false;
-	testSubmenuOpen.value = false;
 }
 
-function selectPreview() {
-	emit('update:modelValue', { kind: 'preview' });
+function selectDestination(destination: PreviewDestination) {
+	emit('update:modelValue', destination);
+	if (props.nodeName) store.setDestination(props.nodeName, destination);
 	close();
 }
 
-function selectChannel(option: TestChannelOption) {
-	emit('update:modelValue', { kind: 'test', channel: option.channel, private: option.private });
+function selectTest(option: TestChannelOption) {
+	selectDestination({
+		kind: 'test',
+		channel: option.channel,
+		dm: option.dm,
+		private: option.private,
+	});
+}
+
+function requestLive(option: LiveChannelOption) {
+	store.pendingLive = { nodeName: props.nodeName ?? '', channel: option.channel };
 	close();
 }
 
-function createChannel() {
-	const name = `agent-test-${testChannels.value.length + 1}`;
-	const option: TestChannelOption = { channel: name };
-	testChannels.value.push(option);
-	selectChannel(option);
+function manageReviewers() {
+	emit('manage-reviewers');
+	close();
 }
 
 function onDocumentClick(event: MouseEvent) {
-	if (rootEl.value && !rootEl.value.contains(event.target as Node)) close();
+	if (rootEl.value && event.target instanceof Node && !rootEl.value.contains(event.target)) close();
 }
 
 onMounted(() => document.addEventListener('mousedown', onDocumentClick));
@@ -70,67 +75,91 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentClick)
 
 <template>
 	<div ref="rootEl" :class="[$style.root, dark && $style.dark]">
-		<button :class="$style.trigger" data-testid="destination-dropdown" @click="toggleOpen">
+		<button
+			type="button"
+			:class="$style.trigger"
+			data-testid="destination-dropdown"
+			:aria-expanded="open"
+			@click="open = !open"
+		>
 			<span>{{ triggerLabel }}</span>
-			<span :class="$style.chevron">▾</span>
+			<N8nBadge v-if="modelValue.kind === 'live'" theme="warning" size="xsmall" bold>
+				LIVE
+			</N8nBadge>
+			<N8nIcon icon="chevron-down" size="xsmall" />
 		</button>
 
-		<div v-if="open" :class="$style.menu">
+		<div v-if="open" :class="$style.menu" role="menu">
 			<button
-				:class="[$style.item, modelValue.kind === 'preview' && $style.itemActive]"
+				type="button"
+				:class="$style.item"
 				data-testid="destination-option-preview"
-				@click="selectPreview"
+				role="menuitem"
+				@click="selectDestination({ kind: 'preview' })"
 			>
-				<span :class="$style.itemLabel">Preview</span>
-				<span :class="$style.itemHint">nothing sent</span>
+				<span>{{ previewLabel }}</span>
+				<N8nIcon v-if="modelValue.kind === 'preview'" icon="check" size="small" />
 			</button>
 
-			<div
-				:class="$style.submenuWrapper"
-				@mouseenter="testSubmenuOpen = true"
-				@mouseleave="testSubmenuOpen = false"
+			<div :class="$style.sectionLabel">TEST DESTINATIONS</div>
+			<button
+				v-for="option in store.catalogue.test"
+				:key="option.channel"
+				type="button"
+				:class="$style.item"
+				:data-testid="`destination-channel-${option.channel}`"
+				role="menuitem"
+				@click="selectTest(option)"
 			>
-				<button
-					:class="[$style.item, modelValue.kind === 'test' && $style.itemActive]"
-					data-testid="destination-option-test"
-					@click="testSubmenuOpen = !testSubmenuOpen"
-				>
-					<span :class="$style.itemLabel">Test destinations</span>
-					<span :class="$style.submenuChevron">▸</span>
-				</button>
-				<div v-if="testSubmenuOpen" :class="$style.submenu">
-					<button
-						v-for="option in testChannels"
-						:key="option.channel"
-						:class="[
-							$style.item,
-							modelValue.kind === 'test' &&
-								modelValue.channel === option.channel &&
-								$style.itemActive,
-						]"
-						:data-testid="`destination-channel-${option.channel}`"
-						@click="selectChannel(option)"
-					>
-						<span :class="$style.itemLabel"
-							>{{ option.private ? '🔒' : '#' }} {{ option.channel }}</span
-						>
-					</button>
-					<button :class="[$style.item, $style.newItem]" @click="createChannel">
-						<span :class="$style.itemLabel">+ New test channel</span>
-					</button>
-				</div>
+				<span>{{ option.dm ? '🔒 DM yourself' : `# ${option.channel}` }}</span>
+				<span v-if="option.recommended" :class="$style.mutedTag">Recommended for testing</span>
+				<N8nIcon
+					v-else-if="modelValue.kind === 'test' && modelValue.channel === option.channel"
+					icon="check"
+					size="small"
+				/>
+			</button>
+
+			<div :class="$style.feedbackRow">
+				<label :class="$style.feedbackControl">
+					<span>Ask recipients for feedback</span>
+					<N8nSwitch v-model="store.askForFeedback" size="small" />
+				</label>
+				<p>Appends a feedback link to the message when sent to test destinations</p>
 			</div>
 
+			<div :class="$style.sectionLabel">LIVE</div>
 			<button
-				:class="[$style.item, $style.itemLocked]"
-				disabled
-				title="Locked until this agent is published and has a track record."
+				v-for="option in store.catalogue.live"
+				:key="option.channel"
+				type="button"
+				:class="$style.item"
 				data-testid="destination-option-live"
+				role="menuitem"
+				@click="requestLive(option)"
 			>
-				<span :class="$style.itemLabel">Live</span>
-				<span :class="$style.itemHint">🔒</span>
+				<span># {{ option.channel }}</span>
+				<N8nIcon v-if="option.locked" icon="lock" size="small" :class="$style.mutedIcon" />
+			</button>
+
+			<div :class="$style.divider" />
+			<button
+				type="button"
+				:class="$style.item"
+				data-testid="destination-manage-reviewers"
+				role="menuitem"
+				@click="manageReviewers"
+			>
+				<span>Manage reviewers…</span>
+				<N8nIcon icon="arrow-up-right" size="small" />
 			</button>
 		</div>
+
+		<LiveSwitchDialog
+			v-if="store.pendingLive?.nodeName === (nodeName ?? '')"
+			:model-value="modelValue"
+			@update:model-value="emit('update:modelValue', $event)"
+		/>
 	</div>
 </template>
 
@@ -143,114 +172,100 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocumentClick)
 .trigger {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	padding: 5px 12px;
+	gap: var(--spacing--3xs);
+	padding: var(--spacing--3xs) var(--spacing--xs);
+	border: var(--border);
 	border-radius: var(--radius--md);
-	background: var(--color--background--light-2);
-	border: 1px solid var(--color--foreground);
+	background: var(--background--surface);
+	color: var(--text-color);
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--bold);
-	color: var(--color--text);
 	cursor: pointer;
-	transition-property: scale;
-	transition-duration: 100ms;
-
-	&:active {
-		scale: 0.96;
-	}
 }
 
 .dark .trigger {
-	background: rgba(255, 255, 255, 0.1);
-	border-color: rgba(255, 255, 255, 0.2);
-	color: rgba(255, 255, 255, 0.92);
-}
-
-.chevron {
-	font-size: 9px;
-	opacity: 0.7;
+	background: color-mix(in srgb, var(--background--surface) 10%, transparent);
+	border-color: color-mix(in srgb, var(--background--surface) 20%, transparent);
+	color: var(--text-color--inverse);
 }
 
 .menu {
 	position: absolute;
-	top: calc(100% + 6px);
+	top: calc(100% + var(--spacing--3xs));
 	left: 0;
 	z-index: 30;
 	display: flex;
 	flex-direction: column;
-	min-width: 210px;
-	padding: 4px;
-	background: var(--color--background--light-2);
-	border: 1px solid var(--color--foreground);
+	min-width: 21rem;
+	padding: var(--spacing--4xs);
+	background: var(--background--surface);
+	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+	box-shadow: var(--shadow--md);
 }
 
 .item {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
+	gap: var(--spacing--xs);
 	width: 100%;
-	padding: 7px 10px;
+	padding: var(--spacing--2xs) var(--spacing--xs);
 	background: transparent;
 	border: none;
 	border-radius: var(--radius);
+	color: var(--text-color);
 	font-size: var(--font-size--3xs);
-	color: var(--color--text);
 	text-align: left;
 	cursor: pointer;
 
-	&:hover:not(:disabled) {
-		background: var(--color--background);
+	&:hover {
+		background: var(--background--hover);
 	}
 }
 
-.itemLabel {
-	white-space: nowrap;
-}
-
-.itemHint {
-	font-size: 10px;
-	color: var(--color--text--tint-1);
-}
-
-.itemActive {
+.sectionLabel {
+	padding: var(--spacing--xs) var(--spacing--xs) var(--spacing--4xs);
+	color: var(--text-color--subtler);
+	font-size: var(--font-size--4xs);
 	font-weight: var(--font-weight--bold);
+	letter-spacing: var(--letter-spacing--wide);
 }
 
-.itemLocked {
-	opacity: 0.55;
-	cursor: not-allowed;
+.mutedTag,
+.mutedIcon {
+	color: var(--text-color--subtler);
 }
 
-.newItem {
-	color: var(--color--text--tint-1);
-	border-top: 1px solid var(--color--foreground);
-	border-radius: 0 0 var(--radius) var(--radius);
+.mutedTag {
+	font-size: var(--font-size--4xs);
+	font-weight: var(--font-weight--regular);
 }
 
-.submenuWrapper {
-	position: relative;
+.feedbackRow {
+	padding: var(--spacing--2xs) var(--spacing--xs) var(--spacing--xs);
+
+	p {
+		margin: var(--spacing--4xs) 0 0;
+		max-width: 17rem;
+		color: var(--text-color--subtler);
+		font-size: var(--font-size--4xs);
+		line-height: var(--line-height--sm);
+	}
 }
 
-.submenuChevron {
-	font-size: 10px;
-	color: var(--color--text--tint-1);
-}
-
-.submenu {
-	position: absolute;
-	top: -4px;
-	left: calc(100% + 2px);
-	z-index: 31;
+.feedbackControl {
 	display: flex;
-	flex-direction: column;
-	min-width: 200px;
-	padding: 4px;
-	background: var(--color--background--light-2);
-	border: 1px solid var(--color--foreground);
-	border-radius: var(--radius--lg);
-	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--xs);
+	color: var(--text-color);
+	font-size: var(--font-size--3xs);
+	cursor: pointer;
+}
+
+.divider {
+	margin: var(--spacing--4xs) calc(var(--spacing--4xs) * -1);
+	border-top: var(--border);
 }
 </style>
