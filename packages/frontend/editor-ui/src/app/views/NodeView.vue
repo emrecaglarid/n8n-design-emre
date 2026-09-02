@@ -134,6 +134,7 @@ import { useEvaluationsWizardSidepanelStore } from '@/features/ai/evaluation.ee/
 import { useEvaluationsWizardSidepanelExperiment } from '@/experiments/evaluationsWizardSidepanel/useEvaluationsWizardSidepanelExperiment';
 import EvaluationsCanvasInfoCard from '@/features/ai/evaluation.ee/components/EvaluationsCanvasInfoCard/EvaluationsCanvasInfoCard.vue';
 import SimulatedOutputOverlay from '@/experiments/simulatedOutputPreview/components/SimulatedOutputOverlay.vue';
+import WorkflowVerdictDock from '@/experiments/findings/WorkflowVerdictDock.vue';
 import { useSimulatedOutputPreviewStore } from '@/experiments/simulatedOutputPreview/simulatedOutputPreview.store';
 import { useChatHubPanelStore } from '@/features/ai/chatHub/chatHubPanel.store';
 import { useKeybindings } from '@/app/composables/useKeybindings';
@@ -2164,6 +2165,7 @@ const simulatedOutputPreviewStore = useSimulatedOutputPreviewStore();
 				/>
 			</Suspense>
 		</WorkflowCanvas>
+		<WorkflowVerdictDock v-if="!isLoading" :class="$style.verdictDock" />
 		<FocusSidebar
 			v-if="
 				!isLoading && (experimentalNdvStore.isNdvInFocusPanelEnabled ? !isCanvasReadOnly : true)
@@ -2180,6 +2182,11 @@ const simulatedOutputPreviewStore = useSimulatedOutputPreviewStore();
 .wrapper {
 	display: flex;
 	width: 100%;
+}
+
+/* AI Trust prototype: the docked reject panel is a flex sibling, so the canvas shrinks */
+.verdictDock {
+	flex-shrink: 0;
 }
 
 .executionButtons {
