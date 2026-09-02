@@ -2,8 +2,20 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
 import type { Finding } from '@/experiments/findings/findings';
+import type { PreviewDestination } from '@/experiments/destinationPreviews/surfaceDial';
 
 export type SimulatedPreviewKind = 'slack' | 'email';
+
+/**
+ * The Outputs tab has two bodies: the full-screen list (runs, run detail, rule
+ * drafts) and the docked reject panel, which must leave the canvas visible.
+ */
+export type OutputsView = 'closed' | 'list' | 'dock';
+export type OutputsListRoute =
+	| { kind: 'runs' }
+	| { kind: 'run'; runId: string }
+	| { kind: 'rule'; ruleId: string };
+export type DockPhase = 'editing' | 'saved';
 export type PreviewVerdict = 'up' | 'down';
 /**
  * How wrong the output was. Without this, a nitpick on one field marks the
@@ -56,6 +68,10 @@ export interface OutputRecord extends SimulatedPreview {
 	outputVerdict?: OutputVerdict;
 	/** Every note attached to this verdict, each with its own scope */
 	findings?: Finding[];
+	/** Where the card was pointed when it was judged */
+	destination?: PreviewDestination;
+	/** Reviewer ids (experiments/reviewers) who looked at this output */
+	reviewedBy?: string[];
 }
 
 /** What a thumbs-down carries back from the dialog */
@@ -89,8 +105,16 @@ export const useSimulatedOutputPreviewStore = defineStore('simulatedOutputPrevie
 	const currentWorkflowId = ref<string | null>(null);
 	/** Judged/dismissed outputs of the current workflow, persisted locally */
 	const records = ref<OutputRecord[]>([]);
-	/** The Outputs tab overlay (replaces the Evaluations tab in this prototype) */
-	const outputsTabOpen = ref(false);
+	/** Which body the Outputs tab shows (replaces the Evaluations tab in this prototype) */
+	const outputsView = ref<OutputsView>('closed');
+	/** Where the list body is: runs, one run, or a rule draft */
+	const listRoute = ref<OutputsListRoute>({ kind: 'runs' });
+	/** The preview the docked panel is judging; its run-mates become the panel tabs */
+	const dockPreviewId = ref<string | null>(null);
+	/** Survives the preview leaving the deck, so the Saved state can stay up */
+	const dockPhase = ref<DockPhase>('editing');
+	/** The header tab reads "Outputs" whenever either body is showing */
+	const outputsTabOpen = computed(() => outputsView.value !== 'closed');
 	const frontPreviewId = ref<string | null>(null);
 	/** Judged/dismissed previews, stacked behind their destination node */
 	const stacks = ref<Record<string, SimulatedPreview[]>>({});
@@ -154,7 +178,34 @@ export const useSimulatedOutputPreviewStore = defineStore('simulatedOutputPrevie
 		if (workflowId === currentWorkflowId.value) return;
 		currentWorkflowId.value = workflowId;
 		records.value = workflowId ? loadRecords(workflowId) : [];
-		outputsTabOpen.value = false;
+		outputsView.value = 'closed';
+		dockPreviewId.value = null;
+		listRoute.value = { kind: 'runs' };
+	}
+
+	/** 👎 on a card: dock the reject panel beside the live canvas */
+	function openDock(previewId: string) {
+		dockPreviewId.value = previewId;
+		dockPhase.value = 'editing';
+		outputsView.value = 'dock';
+	}
+
+	function closeDock() {
+		dockPreviewId.value = null;
+		dockPhase.value = 'editing';
+		if (outputsView.value === 'dock') outputsView.value = 'closed';
+	}
+
+	/** The Outputs tab proper: the full-screen list body */
+	function openList(route: OutputsListRoute = { kind: 'runs' }) {
+		listRoute.value = route;
+		dockPreviewId.value = null;
+		outputsView.value = 'list';
+	}
+
+	function closeOutputs() {
+		outputsView.value = 'closed';
+		dockPreviewId.value = null;
 	}
 
 	function persistRecords() {
@@ -274,6 +325,14 @@ export const useSimulatedOutputPreviewStore = defineStore('simulatedOutputPrevie
 		currentWorkflowId,
 		records,
 		outputsTabOpen,
+		outputsView,
+		listRoute,
+		dockPreviewId,
+		dockPhase,
+		openDock,
+		closeDock,
+		openList,
+		closeOutputs,
 		setWorkflow,
 		stackCount,
 		lastApprovedFor,

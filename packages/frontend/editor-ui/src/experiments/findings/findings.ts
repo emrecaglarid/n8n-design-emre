@@ -46,6 +46,8 @@ export type FindingStatus = 'open' | 'accepted' | 'dismissed';
 export interface FindingCause {
 	kind: 'node' | 'model' | 'unclear';
 	nodeName?: string;
+	/** The field on that node the value came out of, when the run data says */
+	fieldName?: string;
 	certain: boolean;
 }
 

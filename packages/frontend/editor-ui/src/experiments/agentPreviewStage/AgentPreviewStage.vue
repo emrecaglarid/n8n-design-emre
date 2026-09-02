@@ -229,7 +229,7 @@ async function saveReason() {
 		.reverse()
 		.find((message) => message.role === 'assistant' && message.content);
 	if (exchange && lastReply) {
-		crew.reportStageVerdict(props.agentId, {
+		crew.reportStageVerdict(props.projectId, props.agentId, {
 			request: exchange.text,
 			reply: lastReply.content,
 			reason,

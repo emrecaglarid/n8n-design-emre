@@ -144,7 +144,7 @@ function onTabSelected(tab: MAIN_HEADER_TABS, event: MouseEvent) {
 	const openInNewTab = event.ctrlKey || event.metaKey;
 
 	if (tab !== MAIN_HEADER_TABS.EVALUATION) {
-		simulatedOutputStore.outputsTabOpen = false;
+		simulatedOutputStore.closeOutputs();
 	}
 
 	switch (tab) {
@@ -160,7 +160,7 @@ function onTabSelected(tab: MAIN_HEADER_TABS, event: MouseEvent) {
 		case MAIN_HEADER_TABS.EVALUATION:
 			// AI Trust prototype: the Outputs tab is an overlay on the current
 			// route, not a navigation — nothing to open in a new tab.
-			simulatedOutputStore.outputsTabOpen = true;
+			simulatedOutputStore.openList();
 			activeHeaderTab.value = MAIN_HEADER_TABS.EVALUATION;
 			break;
 
@@ -282,7 +282,7 @@ async function onWorkflowDeactivated() {
 			/>
 		</div>
 		<!-- Rendered inside the header so the floating tab bar (z 100) stays above it -->
-		<WorkflowOutputsView v-if="simulatedOutputStore.outputsTabOpen && onWorkflowPage" />
+		<WorkflowOutputsView v-if="simulatedOutputStore.outputsView === 'list' && onWorkflowPage" />
 	</div>
 </template>
 

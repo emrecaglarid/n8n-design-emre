@@ -120,11 +120,33 @@ export interface FixProposal {
  * every item that carries judgement carries a Finding.
  */
 export type CrewFeedItem =
+	/** @deprecated rev3: no persona lines in the thread — removed with AgentCrewPanel's rewrite */
 	| { id: string; kind: 'system'; text: string }
+	/** @deprecated rev3: the Tester never speaks; see 'offer' */
 	| { id: string; kind: 'greeting' }
+	/** The Builder offers to put the agent to the test with the connected Tester */
+	| { id: string; kind: 'offer' }
 	| { id: string; kind: 'verdict'; finding: Finding }
+	/** @deprecated rev3: Tester probes render as tool calls; see 'toolCall' */
 	| { id: string; kind: 'finding'; finding: TesterFinding }
+	/** One Tester probe, shown as a "Used Tester" disclosure under the Builder's turn */
+	| { id: string; kind: 'toolCall'; finding: TesterFinding }
 	| { id: string; kind: 'proposal'; proposal: FixProposal };
+
+/**
+ * A chip is a reason people keep giving; each one has a ready instruction
+ * line so the fix is exact rather than a capitalised paraphrase. Reasons with
+ * no template fall back to the paraphrase.
+ */
+export const INSTRUCTION_TEMPLATES: Record<string, string> = {
+	'Overpromised a timeline': 'Never state an ETA unless one is given in the source ticket.',
+	'Factually wrong':
+		'Only state facts that appear in the source material; say "Not provided" otherwise.',
+	Shorten: 'Keep replies to the essentials: issue, impact, status, next step.',
+	'Change tone': 'Use a neutral, matter-of-fact tone; no exclamation marks or emoji.',
+	'Date wrong': 'Use the due date from the source data; never substitute a reminder or other date.',
+	'Lose the emoji': 'Do not ask for emoji reactions or include emoji in messages.',
+};
 
 interface AgentCrewState {
 	activeMemberIds: string[];
@@ -220,7 +242,10 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 	function resolveStageSend(agentId: string, send: StageSend, reply: string): void {
 		const state = stateFor(agentId);
 		for (const item of state.feed) {
-			if (item.kind === 'finding' && item.finding.id === send.findingId) {
+			if (
+				(item.kind === 'finding' || item.kind === 'toolCall') &&
+				item.finding.id === send.findingId
+			) {
 				item.finding.reply = reply;
 				item.finding.output = reply;
 				item.finding.progress = reply ? 'done' : 'error';
@@ -274,16 +299,22 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 		}
 	}
 
-	/** The Tester says hello in the thread and offers things to try. */
-	async function showTesterGreeting(projectId: string, agentId: string): Promise<void> {
+	/**
+	 * The Builder offers to put the agent to the test with the connected
+	 * Tester (rev3: one voice — the Tester itself never speaks in the thread).
+	 */
+	async function offerTester(projectId: string, agentId: string): Promise<void> {
 		const state = stateFor(agentId);
-		if (!state.feed.some((item) => item.kind === 'greeting')) {
-			state.feed.push({ id: crypto.randomUUID(), kind: 'greeting' });
+		if (!state.feed.some((item) => item.kind === 'offer' || item.kind === 'greeting')) {
+			state.feed.push({ id: crypto.randomUUID(), kind: 'offer' });
 		}
 		if (state.suggestions.length === 0 && !state.loadingSuggestions) {
 			await loadSuggestions(projectId, agentId);
 		}
 	}
+
+	/** @deprecated rev3: use offerTester — kept so the old avatar row compiles until A1 removes it */
+	const showTesterGreeting = offerTester;
 
 	/**
 	 * One live probe: the suggestion is queued for the preview stage, which
@@ -307,6 +338,7 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 			whatToCheck: suggestion.whatToCheck,
 			progress: 'probing',
 		});
+		// rev3 target kind is 'toolCall'; A1 flips this together with the panel renderer.
 		state.feed.push({ id: finding.id, kind: 'finding', finding });
 		state.pendingSends.push({
 			id: crypto.randomUUID(),
@@ -317,11 +349,24 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 		evals.requestEvalsFocus(agentId);
 	}
 
+	/** The instruction line a verdict turns into: a chip's template, else the reason itself */
+	function instructionLineFor(reason: string, chipLabels: string[] = []): string {
+		for (const label of chipLabels) {
+			const template = INSTRUCTION_TEMPLATES[label.replace(/\s*↻\s*$/, '')];
+			if (template) return template;
+		}
+		const trimmed = reason.trim().replace(/[.。]\s*$/, '');
+		return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+	}
+
 	/**
-	 * A 👎 with a reason on the stage lands here: the verdict shows in the
-	 * thread, and the Builder proposes turning the reason into an instruction.
+	 * A 👎 on the stage lands here. The verdict is recorded, the Builder turns
+	 * it into an instruction change and (rev3) applies it straight away — the
+	 * card in the thread reads "Applied", and the replay lands in the preview.
+	 * Returns the proposal id so the stage can mark the replay.
 	 */
 	function reportStageVerdict(
+		projectId: string,
 		agentId: string,
 		exchange: {
 			request: string;
@@ -331,28 +376,80 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 			scope?: FindingScope;
 			/** What it should have said instead, when the user wrote one */
 			replacement?: string;
+			/** Every note from the panel, when it produced several */
+			findings?: Finding[];
+			/** Which chips were tapped — picks the instruction template */
+			chipLabels?: string[];
 		},
-	): void {
+	): string {
 		const state = stateFor(agentId);
-		const verdict = createFinding({
-			source: FINDING_SOURCES.human,
-			scope: exchange.scope,
-			body: { reason: exchange.reason, replacement: exchange.replacement },
-			request: exchange.request,
-			output: exchange.reply,
-		});
-		state.feed.push({ id: verdict.id, kind: 'verdict', finding: verdict });
-		const trimmed = exchange.reason.trim().replace(/[.。]\s*$/, '');
+		const verdicts =
+			exchange.findings && exchange.findings.length > 0
+				? exchange.findings
+				: [
+						createFinding({
+							source: FINDING_SOURCES.human,
+							scope: exchange.scope,
+							body: { reason: exchange.reason, replacement: exchange.replacement },
+							request: exchange.request,
+							output: exchange.reply,
+						}),
+					];
+		for (const verdict of verdicts) {
+			state.feed.push({ id: verdict.id, kind: 'verdict', finding: verdict });
+		}
 		const proposal = reactive<FixProposal>({
 			id: crypto.randomUUID(),
 			reason: exchange.reason,
 			request: exchange.request,
 			beforeReply: exchange.reply,
-			addedLine: trimmed.charAt(0).toUpperCase() + trimmed.slice(1),
+			addedLine: instructionLineFor(exchange.reason, exchange.chipLabels),
 			status: 'proposed',
 			afterReply: '',
 		});
 		state.feed.push({ id: proposal.id, kind: 'proposal', proposal });
+		void applyProposal(projectId, agentId, proposal.id);
+		return proposal.id;
+	}
+
+	/**
+	 * The most recent fix replaying (or replayed) for this request — the stage
+	 * uses it to label the divider and switch "Looks good" to "Keep it".
+	 */
+	const getReplayForRequest = computed(
+		() =>
+			(agentId: string, request: string): FixProposal | null => {
+				const feed = stateFor(agentId).feed;
+				for (let index = feed.length - 1; index >= 0; index--) {
+					const item = feed[index];
+					if (
+						item.kind === 'proposal' &&
+						item.proposal.request === request &&
+						(item.proposal.status === 'replaying' || item.proposal.status === 'done')
+					) {
+						return item.proposal;
+					}
+				}
+				return null;
+			},
+	);
+
+	/** "Keep it" on a replayed reply: the verdict that led to the fix is settled */
+	function acceptProposal(agentId: string, proposalId: string): void {
+		const state = stateFor(agentId);
+		const item = state.feed.find(
+			(entry) => entry.kind === 'proposal' && entry.proposal.id === proposalId,
+		);
+		if (!item || item.kind !== 'proposal') return;
+		for (const entry of state.feed) {
+			if (
+				entry.kind === 'verdict' &&
+				entry.finding.request === item.proposal.request &&
+				entry.finding.status === 'open'
+			) {
+				entry.finding.status = 'accepted';
+			}
+		}
 	}
 
 	/**
@@ -413,8 +510,11 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 		getSuggestions,
 		getLoadingSuggestions,
 		showTesterGreeting,
+		offerTester,
 		requestProbe,
 		reportStageVerdict,
+		getReplayForRequest,
+		acceptProposal,
 		applyProposal,
 		skipProposal,
 	};
