@@ -86,6 +86,19 @@ const parentFolderForBreadcrumbs = computed<FolderShortInfo | undefined>(() => {
 	};
 });
 
+// AI Trust prototype: the docked reject panel is the Outputs tab too — the
+// segmented control follows the store, not only the route.
+watch(
+	() => simulatedOutputStore.outputsView,
+	(view) => {
+		if (view !== 'closed') {
+			activeHeaderTab.value = MAIN_HEADER_TABS.EVALUATION;
+		} else if (activeHeaderTab.value === MAIN_HEADER_TABS.EVALUATION) {
+			activeHeaderTab.value = MAIN_HEADER_TABS.WORKFLOW;
+		}
+	},
+);
+
 watch(route, (to, from) => {
 	syncTabsWithRoute(to, from);
 });
