@@ -14,24 +14,14 @@ import {
 } from '@/experiments/findings/findings';
 
 /**
- * AI Trust prototype: the crew checking an agent. The Builder and the Tester
- * are always present; scenario sources, humans and external agents can join.
- * Only the Tester is live — it borrows drafted requests from the eval
- * machinery and hands each to the preview stage, which sends it through the
- * one preview conversation so everything the Tester does is visible there.
+ * AI Trust prototype: the Builder's thread has one voice. The connected Tester
+ * never speaks — it borrows drafted requests from the eval machinery and hands
+ * each to the preview stage, which sends it through the one preview
+ * conversation; the thread shows each run as a tool call under the Builder.
+ * Who else reviews the agent lives in the reviewers registry, not here.
  */
 
 export type CrewMemberKind = 'builder' | 'tester' | 'scenario-source' | 'human' | 'external-agent';
-
-export interface CrewMember {
-	id: string;
-	kind: CrewMemberKind;
-	name: string;
-	/** One-line honesty note shown when the member is active */
-	detail: string;
-	/** Members that ship with the crew and cannot be removed */
-	fixed?: boolean;
-}
 
 /**
  * A tester probe is a Finding with the live state of the probe attached.
@@ -44,41 +34,6 @@ export interface TesterFinding extends Finding {
 	whatToCheck: string;
 	progress: 'probing' | 'done' | 'error';
 }
-
-export const CREW_CATALOGUE: CrewMember[] = [
-	{
-		id: 'builder',
-		kind: 'builder',
-		name: 'Builder',
-		detail: 'builds and edits this agent',
-		fixed: true,
-	},
-	{
-		id: 'tester',
-		kind: 'tester',
-		name: 'Tester',
-		detail: 'tries drafted requests on its own and posts what it saw',
-		fixed: true,
-	},
-	{
-		id: 'intercom',
-		kind: 'scenario-source',
-		name: 'Intercom',
-		detail: 'feeds real incoming requests in as scenarios — replayed here, never answered live',
-	},
-	{
-		id: 'anna',
-		kind: 'human',
-		name: 'Anna (human)',
-		detail: 'gets drafts in a test channel; her reactions feed the same loop. She is asked first.',
-	},
-	{
-		id: 'external-agent',
-		kind: 'external-agent',
-		name: 'External agent',
-		detail: 'an agent outside this instance joins as a checker (via MCP)',
-	},
-];
 
 export interface TesterSuggestion {
 	rowId: number;
@@ -111,7 +66,7 @@ export interface FixProposal {
 	request: string;
 	beforeReply: string;
 	addedLine: string;
-	status: 'proposed' | 'applying' | 'replaying' | 'done' | 'skipped' | 'error';
+	status: 'proposed' | 'applying' | 'replaying' | 'done' | 'error';
 	afterReply: string;
 }
 
@@ -120,15 +75,9 @@ export interface FixProposal {
  * every item that carries judgement carries a Finding.
  */
 export type CrewFeedItem =
-	/** @deprecated rev3: no persona lines in the thread — removed with AgentCrewPanel's rewrite */
-	| { id: string; kind: 'system'; text: string }
-	/** @deprecated rev3: the Tester never speaks; see 'offer' */
-	| { id: string; kind: 'greeting' }
 	/** The Builder offers to put the agent to the test with the connected Tester */
 	| { id: string; kind: 'offer' }
 	| { id: string; kind: 'verdict'; finding: Finding }
-	/** @deprecated rev3: Tester probes render as tool calls; see 'toolCall' */
-	| { id: string; kind: 'finding'; finding: TesterFinding }
 	/** One Tester probe, shown as a "Used Tester" disclosure under the Builder's turn */
 	| { id: string; kind: 'toolCall'; finding: TesterFinding }
 	| { id: string; kind: 'proposal'; proposal: FixProposal };
@@ -149,7 +98,8 @@ export const INSTRUCTION_TEMPLATES: Record<string, string> = {
 };
 
 interface AgentCrewState {
-	activeMemberIds: string[];
+	/** The Tester seats once the agent exists — see ensureTester() */
+	testerSeated: boolean;
 	feed: CrewFeedItem[];
 	testerStatus: 'idle' | 'probing';
 	pendingSends: StageSend[];
@@ -159,17 +109,9 @@ interface AgentCrewState {
 	loadingSuggestions: boolean;
 }
 
-const MEMBER_JOIN_EVENTS: Record<string, string> = {
-	anna: '🧑 Anna joined — she was asked first',
-	intercom: '🔌 Intercom connected — real requests, replayed here, never answered live',
-	'external-agent': '🛰️ External agent connected via MCP — joins as a checker',
-};
-
 function emptyState(): AgentCrewState {
 	return {
-		// The Tester joins only once the Builder has created the agent — see
-		// ensureTester().
-		activeMemberIds: ['builder'],
+		testerSeated: false,
 		feed: [],
 		testerStatus: 'idle',
 		pendingSends: [],
@@ -188,43 +130,15 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 		return states.value[agentId];
 	}
 
-	const getActiveMembers = computed(() => (agentId: string) => {
-		const active = new Set(stateFor(agentId).activeMemberIds);
-		return CREW_CATALOGUE.filter((member) => active.has(member.id));
-	});
-
-	const getAddableMembers = computed(() => (agentId: string) => {
-		const active = new Set(stateFor(agentId).activeMemberIds);
-		return CREW_CATALOGUE.filter((member) => !member.fixed && !active.has(member.id));
-	});
-
-	function addMember(agentId: string, memberId: string) {
-		const state = stateFor(agentId);
-		if (state.activeMemberIds.includes(memberId)) return;
-		state.activeMemberIds.push(memberId);
-		const eventText = MEMBER_JOIN_EVENTS[memberId];
-		if (eventText) {
-			state.feed.push({ id: crypto.randomUUID(), kind: 'system', text: eventText });
-		}
-	}
-
 	/**
-	 * The agent exists now: the Tester takes its seat, announced in the thread.
-	 * Returns true when it newly joined.
+	 * The agent exists now: the Tester takes its seat, quietly. Returns true
+	 * when it newly seated so the panel can post the Builder's offer.
 	 */
 	function ensureTester(agentId: string): boolean {
 		const state = stateFor(agentId);
-		if (state.activeMemberIds.includes('tester')) return false;
-		state.activeMemberIds.push('tester');
-		state.feed.push({ id: crypto.randomUUID(), kind: 'system', text: '🤖 Tester joined' });
+		if (state.testerSeated) return false;
+		state.testerSeated = true;
 		return true;
-	}
-
-	function removeMember(agentId: string, memberId: string) {
-		const member = CREW_CATALOGUE.find((candidate) => candidate.id === memberId);
-		if (member?.fixed) return;
-		const state = stateFor(agentId);
-		state.activeMemberIds = state.activeMemberIds.filter((id) => id !== memberId);
 	}
 
 	const getFeed = computed(() => (agentId: string) => stateFor(agentId).feed);
@@ -242,10 +156,7 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 	function resolveStageSend(agentId: string, send: StageSend, reply: string): void {
 		const state = stateFor(agentId);
 		for (const item of state.feed) {
-			if (
-				(item.kind === 'finding' || item.kind === 'toolCall') &&
-				item.finding.id === send.findingId
-			) {
+			if (item.kind === 'toolCall' && item.finding.id === send.findingId) {
 				item.finding.reply = reply;
 				item.finding.output = reply;
 				item.finding.progress = reply ? 'done' : 'error';
@@ -305,16 +216,13 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 	 */
 	async function offerTester(projectId: string, agentId: string): Promise<void> {
 		const state = stateFor(agentId);
-		if (!state.feed.some((item) => item.kind === 'offer' || item.kind === 'greeting')) {
+		if (!state.feed.some((item) => item.kind === 'offer')) {
 			state.feed.push({ id: crypto.randomUUID(), kind: 'offer' });
 		}
 		if (state.suggestions.length === 0 && !state.loadingSuggestions) {
 			await loadSuggestions(projectId, agentId);
 		}
 	}
-
-	/** @deprecated rev3: use offerTester — kept so the old avatar row compiles until A1 removes it */
-	const showTesterGreeting = offerTester;
 
 	/**
 	 * One live probe: the suggestion is queued for the preview stage, which
@@ -338,8 +246,7 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 			whatToCheck: suggestion.whatToCheck,
 			progress: 'probing',
 		});
-		// rev3 target kind is 'toolCall'; A1 flips this together with the panel renderer.
-		state.feed.push({ id: finding.id, kind: 'finding', finding });
+		state.feed.push({ id: finding.id, kind: 'toolCall', finding });
 		state.pendingSends.push({
 			id: crypto.randomUUID(),
 			input: suggestion.input,
@@ -486,22 +393,8 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 		}
 	}
 
-	function skipProposal(agentId: string, proposalId: string): void {
-		const state = stateFor(agentId);
-		const item = state.feed.find(
-			(entry) => entry.kind === 'proposal' && entry.proposal.id === proposalId,
-		);
-		if (item?.kind === 'proposal' && item.proposal.status === 'proposed') {
-			item.proposal.status = 'skipped';
-		}
-	}
-
 	return {
-		getActiveMembers,
-		getAddableMembers,
-		addMember,
 		ensureTester,
-		removeMember,
 		getFeed,
 		getTesterStatus,
 		getPendingSends,
@@ -509,13 +402,11 @@ export const useAgentCrewStore = defineStore('experiments.agentCrew', () => {
 		resolveStageSend,
 		getSuggestions,
 		getLoadingSuggestions,
-		showTesterGreeting,
 		offerTester,
 		requestProbe,
 		reportStageVerdict,
 		getReplayForRequest,
 		acceptProposal,
 		applyProposal,
-		skipProposal,
 	};
 });
