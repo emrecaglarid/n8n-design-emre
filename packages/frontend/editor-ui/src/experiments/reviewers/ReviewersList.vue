@@ -60,7 +60,7 @@ function onAdd(id: string) {
 		</ul>
 		<footer v-if="showManage" :class="$style.footer">
 			<N8nButton
-				type="secondary"
+				variant="outline"
 				size="small"
 				label="Manage"
 				data-testid="reviewers-manage"

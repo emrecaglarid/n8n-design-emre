@@ -1,102 +1,183 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { N8nAvatar, N8nIcon, N8nTooltip } from '@n8n/design-system';
-import { useToast } from '@n8n/composables/useToast';
-import { useUsersStore } from '@n8n/stores/users.store';
-import NodeIcon from '@/app/components/NodeIcon.vue';
-import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
-import { GOOGLE_GMAIL_NODE_TYPE } from '@/app/constants/nodeTypes';
+import { N8nButton } from '@n8n/design-system';
+
+import { useCanvasOperations } from '@/app/composables/useCanvasOperations';
+import type { Finding } from '@/experiments/findings/findings';
+import ManageReviewersModal from '@/experiments/reviewers/ManageReviewersModal.vue';
+import ReviewerAvatar from '@/experiments/reviewers/ReviewerAvatar.vue';
+import ReviewerAvatarStack from '@/experiments/reviewers/ReviewerAvatarStack.vue';
+import ReviewersList from '@/experiments/reviewers/ReviewersList.vue';
+import RuleDraftPanel from '@/experiments/reviewers/RuleDraftPanel.vue';
+import { workflowScope } from '@/experiments/reviewers/reviewers';
+import { useReviewersStore } from '@/experiments/reviewers/reviewers.store';
+import {
+	OUTPUTS_TAB_MOCK_RUNS,
+	OUTPUTS_TAB_MOCK_SUMMARY,
+	type OutputsTabMockOutput,
+} from '../mock/outputsTabMock';
 import { useSimulatedOutputPreviewStore, type OutputRecord } from '../simulatedOutputPreview.store';
+import EmailPreview from './EmailPreview.vue';
+import SlackMessagePreview from './SlackMessagePreview.vue';
 
-/**
- * AI Trust prototype: the workflow's Outputs tab, grouped by run — what went
- * in, every output that came out, and who tried it. Also the quiet gateway
- * for advanced users: export the judged pairs or connect external tools.
- */
-const store = useSimulatedOutputPreviewStore();
-const nodeTypesStore = useNodeTypesStore();
-const usersStore = useUsersStore();
-const toast = useToast();
-
-interface RunGroup {
-	key: string;
-	triggerSummary?: string;
+interface DisplayOutput extends OutputsTabMockOutput {
+	id: string;
 	executedAt: number;
-	outputs: OutputRecord[];
+}
+interface DisplayRun {
+	runId: string;
+	label: string;
+	executedAt: number;
+	triggerSummary: string;
+	outputs: DisplayOutput[];
+	reviewedBy: string[];
+	findings: Finding[];
+	status: 'open' | 'approved' | 'not-reviewed';
+	mock: boolean;
 }
 
-const groups = computed<RunGroup[]>(() => {
-	const byRun = new Map<string, RunGroup>();
-	for (const record of store.records) {
-		const key = record.runId ?? record.id;
-		const group = byRun.get(key);
-		if (group) {
-			group.outputs.push(record);
-			group.executedAt = Math.max(group.executedAt, record.executedAt);
-		} else {
-			byRun.set(key, {
-				key,
-				triggerSummary: record.triggerSummary,
-				executedAt: record.executedAt,
-				outputs: [record],
-			});
-		}
-	}
-	return [...byRun.values()].sort((a, b) => b.executedAt - a.executedAt);
-});
+const store = useSimulatedOutputPreviewStore();
+const reviewersStore = useReviewersStore();
+const canvasOperations = useCanvasOperations();
+const manageOpen = ref(false);
+const sortOrder = ref<'newest' | 'oldest'>('newest');
+const sortOptions = [
+	{ label: 'Newest first', value: 'newest' },
+	{ label: 'Oldest first', value: 'oldest' },
+];
+const workflowId = computed(() => store.currentWorkflowId ?? 'invoice-notifications');
+const scopeKey = computed(() => workflowScope(workflowId.value));
 
-const connectMenuOpen = ref(false);
-const openImproveKey = ref<string | null>(null);
-
-function outputTitle(record: OutputRecord): string {
-	if (record.kind === 'slack') return 'Slack';
-	return record.nodeType === GOOGLE_GMAIL_NODE_TYPE ? 'Email' : 'Email';
-}
-
-function outputText(record: OutputRecord): string {
+function recordText(record: OutputRecord): string {
 	return (record.kind === 'slack' ? record.messageText : record.body) ?? '';
 }
 
-function groupJudged(group: RunGroup): boolean {
-	return group.outputs.some((record) => record.verdict);
+function formatRunTime(timestamp: number): string {
+	const date = new Date(timestamp);
+	const now = new Date();
+	const yesterday = new Date(now);
+	yesterday.setDate(now.getDate() - 1);
+	const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+	if (date.toDateString() === now.toDateString()) return `Today · ${time}`;
+	if (date.toDateString() === yesterday.toDateString()) return `Yesterday · ${time}`;
+	return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${time}`;
 }
 
-function groupVerdictSummary(group: RunGroup): string {
-	return group.outputs
-		.filter((record) => record.verdict)
-		.map((record) => {
-			const emoji = record.verdict === 'up' ? '👍' : '👎';
-			const reason = record.reason ? ` — ${record.reason}` : '';
-			return `${emoji} ${outputTitle(record)}${reason}`;
-		})
-		.join('\n');
-}
-
-async function onCopy(group: RunGroup) {
-	try {
-		const text = group.outputs
-			.map((record) => `${outputTitle(record)}:\n${outputText(record)}`)
-			.join('\n\n');
-		await navigator.clipboard.writeText(text);
-		toast.showMessage({ title: 'Copied', type: 'success' });
-	} catch {
-		toast.showMessage({ title: 'Could not copy', type: 'error' });
+const realRuns = computed<DisplayRun[]>(() => {
+	const groups = new Map<string, OutputRecord[]>();
+	for (const record of store.records) {
+		const runId = record.runId ?? record.id;
+		groups.set(runId, [...(groups.get(runId) ?? []), record]);
 	}
-}
-
-function onTryNewCase() {
-	toast.showMessage({
-		title: 'Not wired yet',
-		message: 'Drafted cases aren’t wired on the workflow side — run the workflow from the editor.',
-		type: 'info',
+	return [...groups.entries()].map(([runId, records]) => {
+		const executedAt = Math.max(...records.map((record) => record.executedAt));
+		const findings = records.flatMap((record) => record.findings ?? []);
+		const reviewedBy = [...new Set(records.flatMap((record) => record.reviewedBy ?? []))];
+		if (reviewedBy.length === 0 && records.some((record) => record.verdict)) reviewedBy.push('you');
+		const hasOpen = findings.some((finding) => finding.status === 'open');
+		return {
+			runId,
+			label: formatRunTime(executedAt),
+			executedAt,
+			triggerSummary: records[0]?.triggerSummary ?? 'Manual run',
+			outputs: records.map((record) => ({
+				id: record.id,
+				kind: record.kind,
+				nodeName: record.nodeName,
+				channel: record.channel,
+				from: record.from,
+				to: record.to,
+				subject: record.subject,
+				text: recordText(record),
+				executedAt: record.executedAt,
+			})),
+			reviewedBy,
+			findings,
+			status: hasOpen
+				? 'open'
+				: records.some((record) => record.verdict)
+					? 'approved'
+					: 'not-reviewed',
+			mock: false,
+		};
 	});
-}
+});
 
-/** Real export: the judged pairs as JSON — trigger, outputs, verdicts, reasons, corrections. */
+const mockRuns = computed<DisplayRun[]>(() =>
+	OUTPUTS_TAB_MOCK_RUNS.map((run) => ({
+		...run,
+		outputs: run.outputs.map((output, index) => ({
+			...output,
+			id: `${run.runId}-${output.kind}-${index}`,
+			executedAt: run.executedAt,
+		})),
+	})),
+);
+const runs = computed(() => {
+	const real = [...realRuns.value].sort((a, b) => b.executedAt - a.executedAt);
+	const mock = [...mockRuns.value].sort((a, b) => b.executedAt - a.executedAt);
+	const all = [...real, ...mock];
+	return sortOrder.value === 'newest' ? all : all.reverse();
+});
+const summary = computed(() => ({
+	runs: OUTPUTS_TAB_MOCK_SUMMARY.runs + realRuns.value.length,
+	reviewed:
+		OUTPUTS_TAB_MOCK_SUMMARY.reviewed +
+		realRuns.value.filter((run) => run.status !== 'not-reviewed').length,
+	flaggedByRules:
+		OUTPUTS_TAB_MOCK_SUMMARY.flaggedByRules +
+		realRuns.value.filter((run) => run.findings.some((finding) => finding.source.kind === 'n8n'))
+			.length,
+	open:
+		OUTPUTS_TAB_MOCK_SUMMARY.open + realRuns.value.filter((run) => run.status === 'open').length,
+}));
+const selectedRun = computed(() => {
+	const route = store.listRoute;
+	return route.kind === 'run'
+		? (runs.value.find((run) => run.runId === route.runId) ?? null)
+		: null;
+});
+const selectedRule = computed(() => {
+	const route = store.listRoute;
+	return route.kind === 'rule' ? reviewersStore.getDraftRule(route.ruleId) : undefined;
+});
+
+function destinationSummary(run: DisplayRun): string {
+	return [
+		...new Set(run.outputs.map((output) => (output.kind === 'slack' ? 'Slack' : 'Gmail'))),
+	].join(' + ');
+}
+function openFindings(run: DisplayRun): number {
+	return run.findings.filter((finding) => finding.status === 'open').length;
+}
+function outputForFinding(run: DisplayRun, finding: Finding): DisplayOutput | undefined {
+	return run.outputs.find((output) => output.text === finding.output) ?? run.outputs[0];
+}
+function findingMeta(run: DisplayRun, finding: Finding): string {
+	const destination =
+		outputForFinding(run, finding)?.kind === 'email' ? 'Gmail output' : 'Slack output';
+	const field = finding.cause?.fieldName
+		? ` · ${finding.cause.fieldName.replaceAll('_', ' ')}`
+		: '';
+	const cause = finding.cause?.nodeName
+		? ` · traced to ${finding.cause.nodeName}${finding.cause.fieldName ? ` › ${finding.cause.fieldName}` : ''}`
+		: '';
+	return `${destination}${field}${cause}`;
+}
+function findingStatus(finding: Finding): string {
+	if (finding.source.kind === 'n8n') return finding.status === 'open' ? 'FLAGGED' : 'QUIET';
+	return finding.status === 'open' ? 'OPEN' : 'ACCEPTED';
+}
+function reviewerId(finding: Finding): string {
+	return finding.source.kind === 'n8n' ? 'rule-lose-emoji' : 'anna';
+}
+function onFixNode(finding: Finding) {
+	if (!finding.cause?.nodeName) return;
+	store.closeOutputs();
+	canvasOperations.setNodeActiveByName(finding.cause.nodeName, 'other');
+}
 function onExport() {
-	connectMenuOpen.value = false;
-	const payload = JSON.stringify(store.records, null, 2);
-	const blob = new Blob([payload], { type: 'application/json' });
+	const blob = new Blob([JSON.stringify(store.records, null, 2)], { type: 'application/json' });
 	const url = URL.createObjectURL(blob);
 	const link = document.createElement('a');
 	link.href = url;
@@ -108,426 +189,437 @@ function onExport() {
 
 <template>
 	<div :class="$style.view" data-test-id="workflow-outputs-view">
-		<div :class="$style.headerRow">
-			<span :class="$style.title">Outputs</span>
-			<span :class="$style.headerActions">
-				<span :class="$style.connectWrapper">
-					<button :class="$style.ghostButton" @click="connectMenuOpen = !connectMenuOpen">
-						Connect external tools
+		<template v-if="store.listRoute.kind === 'run'">
+			<div v-if="selectedRun" :class="$style.detail">
+				<div :class="$style.detailHeader">
+					<button type="button" :class="$style.back" @click="store.openList({ kind: 'runs' })">
+						‹ Outputs
 					</button>
-					<span v-if="connectMenuOpen" :class="$style.menu">
-						<button :class="$style.menuOption" @click="onExport">
-							<span :class="$style.menuName">Export judged outputs</span>
-							<span :class="$style.menuHint">JSON of trigger, outputs, verdicts, corrections</span>
-						</button>
-						<span :class="$style.menuOption">
-							<span :class="$style.menuName">n8n LangTracer</span>
-							<span :class="$style.menuHint">watches new outputs · zero setup — not wired yet</span>
-						</span>
-						<span :class="$style.menuOption">
-							<span :class="$style.menuName">LangSmith</span>
-							<span :class="$style.menuHint"
-								>sends judged pairs to your workspace — not wired yet</span
-							>
-						</span>
-						<span :class="$style.menuOption">
-							<span :class="$style.menuName">OpenTelemetry</span>
-							<span :class="$style.menuHint">traces to your own collector — not wired yet</span>
-						</span>
-					</span>
-				</span>
-				<button
-					:class="$style.primaryButton"
-					data-test-id="outputs-try-new-case"
-					@click="onTryNewCase"
-				>
-					Try a new case
-				</button>
-			</span>
-		</div>
-
-		<div v-if="groups.length === 0" :class="$style.empty">
-			Run the workflow — every output it produces lands here, with your judgments attached.
-		</div>
-
-		<div v-else :class="$style.list">
-			<div v-for="group in groups" :key="group.key" :class="$style.group">
-				<div :class="$style.groupRow">
-					<span :class="$style.railLabel">Trigger</span>
-					<span :class="$style.triggerChip">
-						<N8nIcon icon="file-text" size="medium" />
-						<span :class="$style.triggerText">{{ group.triggerSummary ?? 'Manual run' }}</span>
+					<span :class="$style.runPill">Manual run · {{ selectedRun.label.toLowerCase() }}</span>
+					<span :class="$style.judged">
+						judged {{ selectedRun.outputs.length }} of {{ selectedRun.outputs.length }} outputs ·
+						{{ openFindings(selectedRun) }} open finding
 					</span>
 				</div>
-
-				<div :class="$style.groupRow">
-					<span :class="$style.railLabel">Outputs</span>
-					<div :class="$style.outputsColumns">
-						<div v-for="record in group.outputs" :key="record.id" :class="$style.outputColumn">
-							<span :class="$style.outputHeader">
-								<NodeIcon :node-type="nodeTypesStore.getNodeType(record.nodeType)" :size="16" />
-								<span :class="$style.outputName">{{ outputTitle(record) }}</span>
-							</span>
-							<span :class="$style.outputText">{{ outputText(record) }}</span>
+				<div :class="$style.previewGrid">
+					<section
+						v-for="output in selectedRun.outputs"
+						:key="output.id"
+						:class="$style.previewCard"
+					>
+						<h3 :class="$style.previewLabel">
+							{{ output.kind === 'slack' ? 'SLACK' : 'GMAIL' }} · PREVIEW
+						</h3>
+						<SlackMessagePreview
+							v-if="output.kind === 'slack'"
+							:channel="output.channel"
+							:message-text="output.text"
+							:executed-at="output.executedAt"
+						/>
+						<EmailPreview
+							v-else
+							:from="output.from"
+							:to="output.to"
+							:subject="output.subject"
+							:body="output.text"
+						/>
+					</section>
+				</div>
+				<section :class="$style.findings">
+					<h2 :class="$style.findingsTitle">Findings</h2>
+					<div v-if="selectedRun.findings.length === 0" :class="$style.empty">
+						No findings on this run
+					</div>
+					<div
+						v-for="finding in selectedRun.findings"
+						:key="finding.id"
+						:class="[$style.finding, { [$style.ruleFinding]: finding.source.kind === 'n8n' }]"
+					>
+						<ReviewerAvatar
+							v-if="reviewersStore.getReviewer(scopeKey, reviewerId(finding))"
+							:reviewer="reviewersStore.getReviewer(scopeKey, reviewerId(finding))!"
+							size="medium"
+						/>
+						<div :class="$style.findingText">
+							<strong>{{ finding.source.name }} · {{ finding.body.reason }}</strong>
+							<span>{{ findingMeta(selectedRun, finding) }}</span>
 						</div>
+						<span :class="[$style.findingState, { [$style.openState]: finding.status === 'open' }]">
+							{{ findingStatus(finding) }}
+						</span>
+						<N8nButton
+							v-if="finding.status === 'open' && finding.cause?.nodeName"
+							variant="outline"
+							size="small"
+							@click="onFixNode(finding)"
+						>
+							Fix the node
+						</N8nButton>
+					</div>
+				</section>
+			</div>
+			<div v-else :class="$style.notFound">
+				Run not found
+				<N8nButton variant="outline" @click="store.openList({ kind: 'runs' })">Outputs</N8nButton>
+			</div>
+		</template>
+
+		<div v-else :class="$style.runsLayout">
+			<main :class="$style.runsMain">
+				<div :class="$style.headerRow">
+					<div>
+						<h1 :class="$style.title">Outputs</h1>
+						<p :class="$style.summary">
+							{{ summary.runs }} runs · {{ summary.reviewed }} reviewed ·
+							{{ summary.flaggedByRules }} flagged by rules · {{ summary.open }} open
+						</p>
+					</div>
+					<div :class="$style.headerActions">
+						<select v-model="sortOrder" :class="$style.sort" data-testid="outputs-sort">
+							<option v-for="option in sortOptions" :key="option.value" :value="option.value">
+								{{ option.label }}
+							</option>
+						</select>
+						<N8nButton variant="outline" size="small" @click="onExport">Export</N8nButton>
 					</div>
 				</div>
-
-				<div :class="$style.groupRow">
-					<span :class="$style.railLabel">Tried by</span>
-					<span :class="$style.triedBy">
-						<N8nTooltip v-if="groupJudged(group)" placement="top">
-							<template #content>
-								<span :class="$style.verdictTooltip">{{ groupVerdictSummary(group) }}</span>
-							</template>
-							<span :class="$style.avatarRing">
-								<N8nAvatar
-									:first-name="usersStore.currentUser?.firstName ?? 'You'"
-									:last-name="usersStore.currentUser?.lastName ?? ''"
-									size="small"
-								/>
-							</span>
-						</N8nTooltip>
-						<span v-else :class="$style.notTried">—</span>
-					</span>
-				</div>
-
-				<div :class="$style.groupActions">
-					<span :class="$style.improveWrapper">
-						<button
-							:class="$style.ghostButton"
-							@click="openImproveKey = openImproveKey === group.key ? null : group.key"
-						>
-							Improve
-						</button>
-						<span v-if="openImproveKey === group.key" :class="$style.menu">
-							<span :class="$style.menuOption">
-								<span :class="$style.menuName">Ask the assistant to improve</span>
-								<span :class="$style.menuHint"
-									>hands the outputs and your reasons over — not wired yet</span
-								>
-							</span>
-							<span :class="$style.menuOption">
-								<span :class="$style.menuName">Open in the editor</span>
-								<span :class="$style.menuHint">not wired yet</span>
-							</span>
+				<div :class="$style.runList">
+					<button
+						v-for="run in runs"
+						:key="run.runId"
+						type="button"
+						:class="[$style.runRow, { [$style.openRun]: run.status === 'open' }]"
+						@click="store.openList({ kind: 'run', runId: run.runId })"
+					>
+						<span :class="$style.runTime">{{ run.label }}</span>
+						<span :class="$style.runOutput">
+							<strong>{{ destinationSummary(run) }}:</strong> “{{ run.outputs[0]?.text }}”
 						</span>
-					</span>
-					<button :class="$style.iconButton" title="Copy outputs" @click="onCopy(group)">
-						<N8nIcon icon="copy" size="small" />
-					</button>
-					<button :class="$style.iconButton" title="Share — not wired yet">
-						<N8nIcon icon="share" size="small" />
+						<ReviewerAvatarStack
+							:scope-key="scopeKey"
+							:ids="run.reviewedBy"
+							size="xsmall"
+							:count-unadded="false"
+						/>
+						<span v-if="run.status === 'open'" :class="[$style.status, $style.statusOpen]">
+							{{ openFindings(run) }} open
+						</span>
+						<span
+							v-else-if="run.status === 'approved'"
+							:class="[$style.status, $style.statusApproved]"
+						>
+							Approved
+						</span>
+						<span v-else :class="[$style.status, $style.statusMuted]">Not reviewed</span>
 					</button>
 				</div>
-			</div>
-		</div>
+			</main>
 
-		<div :class="$style.drip">
-			<span :class="$style.dripTitle">Cases not yet tried:</span>
-			<span :class="$style.dripChips">
-				<span :class="$style.dripChip" title="Drafted cases aren't wired on the workflow side yet"
-					>Try: an invoice with two clients on it</span
-				>
-				<span :class="$style.dripChip" title="Drafted cases aren't wired on the workflow side yet"
-					>Try: an amount over €10,000</span
-				>
-				<span :class="$style.dripChip" title="Drafted cases aren't wired on the workflow side yet"
-					>Try: a missing due date</span
-				>
-			</span>
+			<aside v-if="store.listRoute.kind === 'runs'" :class="$style.sidebar">
+				<ReviewersList :scope-key="scopeKey" @manage="manageOpen = true" />
+				<section>
+					<h2 :class="$style.rulesTitle">RULES — FROM YOUR CORRECTIONS</h2>
+					<button
+						v-for="rule in reviewersStore.draftRules"
+						:key="rule.id"
+						type="button"
+						:class="$style.ruleRow"
+						@click="store.openList({ kind: 'rule', ruleId: rule.id })"
+					>
+						<span :class="$style.ruleAvatar">R</span>
+						<span :class="$style.ruleText">
+							<strong>“{{ rule.text }}”</strong>
+							<small>{{
+								rule.status === 'enabled' ? 'Enabled · observing' : `Draft — ${rule.origin}`
+							}}</small>
+						</span>
+					</button>
+				</section>
+			</aside>
+
+			<RuleDraftPanel
+				v-if="store.listRoute.kind === 'rule' && selectedRule"
+				:rule="selectedRule"
+				:scope-key="scopeKey"
+				@close="store.openList({ kind: 'runs' })"
+				@open-run="store.openList({ kind: 'run', runId: $event })"
+			/>
 		</div>
+		<ManageReviewersModal v-model:open="manageOpen" :scope-key="scopeKey" />
 	</div>
 </template>
 
 <style lang="scss" module>
 .view {
 	position: fixed;
-	inset: 0;
-	top: var(--navbar--height, 65px);
-	/* Below the header's floating tab bar (z 100), above the canvas */
+	inset: var(--navbar--height, 65px) 0 0;
 	z-index: 50;
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	/* The header's floating segment control protrudes below the navbar */
-	padding: var(--spacing--xl) var(--spacing--lg) var(--spacing--md);
 	background: var(--color--background);
-	overflow-y: auto;
+	overflow: auto;
 }
-
+.runsLayout {
+	display: flex;
+	min-height: 100%;
+}
+.runsMain {
+	min-width: 0;
+	flex: 1;
+	padding: var(--spacing--xl) var(--spacing--lg);
+}
+.headerRow,
+.headerActions,
+.detailHeader {
+	display: flex;
+	align-items: center;
+}
 .headerRow {
-	display: flex;
-	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--md);
+	margin-bottom: var(--spacing--md);
 }
-
-.title {
-	font-size: var(--font-size--lg);
-	font-weight: var(--font-weight--bold);
-	color: var(--color--text);
-}
-
 .headerActions {
-	margin-left: auto;
-	display: flex;
-	align-items: center;
 	gap: var(--spacing--2xs);
 }
-
-.ghostButton {
-	background: var(--color--background--light-3, #fff);
-	border: 1px solid var(--color--foreground);
-	border-radius: var(--radius);
-	padding: 6px 14px;
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
+.title {
+	margin: 0;
+	font-size: var(--font-size--xl);
 	color: var(--color--text);
-	cursor: pointer;
-	transition-property: scale, border-color;
-	transition-duration: 100ms;
-
-	&:hover {
-		border-color: var(--color--text--tint-1);
-	}
-
-	&:active {
-		scale: 0.96;
-	}
 }
-
-.primaryButton {
-	background: var(--color--primary);
-	border: none;
-	border-radius: var(--radius);
-	padding: 7px 14px;
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
-	color: #fff;
-	cursor: pointer;
-	transition-property: scale, filter;
-	transition-duration: 100ms;
-
-	&:hover {
-		filter: brightness(1.05);
-	}
-
-	&:active {
-		scale: 0.96;
-	}
+.summary {
+	margin: var(--spacing--4xs) 0 0;
+	font-size: var(--font-size--sm);
+	color: var(--color--text--tint-1);
 }
-
-.connectWrapper,
-.improveWrapper {
-	position: relative;
-}
-
-.menu {
-	position: absolute;
-	top: calc(100% + 6px);
-	right: 0;
-	z-index: 20;
+.runList {
 	display: flex;
 	flex-direction: column;
-	width: 300px;
-	background: var(--color--background--light-3, #fff);
-	border: 1px solid var(--color--foreground);
+	background: var(--color--background--light-2);
+	border: var(--border);
 	border-radius: var(--radius--lg);
-	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
 	overflow: hidden;
 }
-
-.menuOption {
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 1px;
-	padding: 8px 12px;
+.runRow {
+	display: grid;
+	grid-template-columns: 10rem minmax(12rem, 1fr) auto 6.5rem;
+	align-items: center;
+	gap: var(--spacing--sm);
+	width: 100%;
+	padding: var(--spacing--sm);
+	border: 0;
+	border-bottom: var(--border);
 	background: transparent;
-	border: none;
+	color: var(--color--text);
 	text-align: left;
-	cursor: default;
-
-	&:hover {
-		background: var(--color--background);
-	}
-}
-
-button.menuOption {
 	cursor: pointer;
 }
-
-.menuName {
+.runRow:last-child {
+	border-bottom: 0;
+}
+.runRow:hover {
+	background: var(--color--background);
+}
+.openRun {
+	background: var(--color--warning--tint-2);
+}
+.status {
+	justify-self: end;
 	font-size: var(--font-size--2xs);
 	font-weight: var(--font-weight--bold);
-	color: var(--color--text);
+	white-space: nowrap;
 }
-
-.menuHint {
-	font-size: var(--font-size--3xs);
+.statusOpen {
+	color: var(--color--danger);
+}
+.statusApproved {
+	color: var(--color--success);
+}
+.statusMuted {
 	color: var(--color--text--tint-1);
+	font-weight: var(--font-weight--regular);
 }
-
-.empty {
-	padding: var(--spacing--xl);
-	text-align: center;
-	font-size: var(--font-size--sm);
-	color: var(--color--text--tint-1);
-}
-
-.list {
-	display: flex;
-	flex-direction: column;
-	background: var(--color--background--light-3, #fff);
-	border: var(--border);
-	border-radius: var(--radius--lg);
-}
-
-.group {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	padding: var(--spacing--sm) var(--spacing--md);
-
-	& + & {
-		border-top: var(--border);
-	}
-}
-
-.groupRow {
-	display: flex;
-	align-items: flex-start;
-	gap: var(--spacing--md);
-}
-
-.railLabel {
-	flex: 0 0 200px;
-	font-size: var(--font-size--2xs);
-	color: var(--color--text);
-	padding-top: var(--spacing--4xs);
-}
-
-.triggerChip {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
+.sort {
+	padding: var(--spacing--4xs) var(--spacing--xs);
 	border: var(--border);
 	border-radius: var(--radius);
-	padding: var(--spacing--2xs) var(--spacing--xs);
+	background: var(--color--background--light-2);
+	color: var(--color--text);
+	font: inherit;
+	font-size: var(--font-size--2xs);
+}
+.runTime {
+	font-size: var(--font-size--2xs);
+	font-weight: var(--font-weight--bold);
+}
+.runOutput {
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--font-size--sm);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sidebar {
+	display: flex;
+	width: 18rem;
+	min-width: 18rem;
+	flex-direction: column;
+	gap: var(--spacing--md);
+	padding: var(--spacing--xl) var(--spacing--md);
+	border-left: var(--border);
+	background: var(--color--background--light-2);
+}
+.rulesTitle {
+	margin: 0 0 var(--spacing--2xs);
+	font-size: var(--font-size--3xs);
+	letter-spacing: 0.04em;
 	color: var(--color--text--tint-1);
 }
-
-.triggerText {
-	font-size: var(--font-size--xs);
+.ruleRow {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--spacing--xs);
+	width: 100%;
+	padding: var(--spacing--xs);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background: var(--color--warning--tint-2);
+	text-align: left;
+	cursor: pointer;
+}
+.ruleAvatar {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	flex-shrink: 0;
+	border: 1.5px dashed var(--color--text--tint-1);
+	border-radius: 50%;
+	font-size: var(--font-size--3xs);
+	font-weight: var(--font-weight--bold);
+}
+.ruleText {
+	display: flex;
+	min-width: 0;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	font-size: var(--font-size--2xs);
 	color: var(--color--text);
 }
-
-.outputsColumns {
-	flex: 1;
-	min-width: 0;
-	display: flex;
-	gap: var(--spacing--xl);
+.ruleText small {
+	color: var(--color--text--tint-1);
 }
-
-.outputColumn {
-	flex: 1;
-	min-width: 0;
+.detail {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--md);
+	padding: var(--spacing--xl) var(--spacing--lg);
 }
-
-.outputHeader {
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding-bottom: var(--spacing--3xs);
-	border-bottom: var(--border);
+.detailHeader {
+	gap: var(--spacing--sm);
 }
-
-.outputName {
-	font-size: var(--font-size--xs);
-	font-weight: var(--font-weight--bold);
-	color: var(--color--text);
-}
-
-.outputText {
+.back {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--color--primary);
 	font-size: var(--font-size--sm);
-	color: var(--color--text);
-	line-height: 1.5;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	max-height: 200px;
-	overflow-y: auto;
+	cursor: pointer;
 }
-
-.triedBy {
-	display: flex;
-	align-items: center;
+.runPill {
+	padding: var(--spacing--4xs) var(--spacing--xs);
+	border-radius: var(--radius--pill);
+	background: var(--color--foreground--tint-1);
+	font-size: var(--font-size--2xs);
+	font-weight: var(--font-weight--bold);
 }
-
-.avatarRing {
-	display: inline-flex;
-	border-radius: 50%;
-	box-shadow: 0 0 0 2px var(--color--success);
-}
-
-.verdictTooltip {
-	white-space: pre-line;
-}
-
-.notTried {
+.judged {
+	font-size: var(--font-size--2xs);
 	color: var(--color--text--tint-1);
 }
-
-.groupActions {
+.previewGrid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--spacing--md);
+}
+.previewCard {
+	min-width: 0;
+	padding: var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background: var(--color--background--light-2);
+}
+.previewLabel {
+	margin: 0 0 var(--spacing--xs);
+	font-size: var(--font-size--3xs);
+	letter-spacing: 0.04em;
+	color: var(--color--text--tint-1);
+}
+.findings {
+	border: var(--border);
+	border-radius: var(--radius--lg);
+	background: var(--color--background--light-2);
+	overflow: hidden;
+}
+.findingsTitle {
+	margin: 0;
+	padding: var(--spacing--sm);
+	border-bottom: var(--border);
+	font-size: var(--font-size--md);
+}
+.finding {
 	display: flex;
 	align-items: center;
-	justify-content: flex-end;
-	gap: var(--spacing--2xs);
+	gap: var(--spacing--sm);
+	padding: var(--spacing--sm);
+	border-bottom: var(--border);
 }
-
-.iconButton {
+.finding:last-child {
+	border-bottom: 0;
+}
+.ruleFinding {
+	background: var(--color--warning--tint-2);
+}
+.findingText {
+	display: flex;
+	min-width: 0;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--spacing--4xs);
+	font-size: var(--font-size--2xs);
+}
+.findingText span {
+	color: var(--color--text--tint-1);
+}
+.findingState {
+	font-size: var(--font-size--3xs);
+	font-weight: var(--font-weight--bold);
+	color: var(--color--success);
+}
+.openState {
+	color: var(--color--danger);
+}
+.empty,
+.notFound {
+	padding: var(--spacing--lg);
+	font-size: var(--font-size--sm);
+	color: var(--color--text--tint-1);
+}
+.notFound {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 32px;
-	height: 30px;
-	background: var(--color--background--light-3, #fff);
-	border: 1px solid var(--color--foreground);
-	border-radius: var(--radius);
-	color: var(--color--text);
-	cursor: pointer;
-
-	&:hover {
-		border-color: var(--color--text--tint-1);
+	gap: var(--spacing--sm);
+	height: 100%;
+}
+@media (max-width: 900px) {
+	.sidebar {
+		display: none;
 	}
-}
-
-.drip {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
-}
-
-.dripTitle {
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
-	color: var(--color--text);
-}
-
-.dripChips {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--spacing--2xs);
-}
-
-.dripChip {
-	background: var(--color--foreground--tint-1, #ececec);
-	border-radius: 15px;
-	padding: 5px 14px;
-	font-size: var(--font-size--2xs);
-	color: var(--color--text);
-	cursor: default;
+	.previewGrid {
+		grid-template-columns: 1fr;
+	}
+	.runRow {
+		grid-template-columns: 8rem minmax(10rem, 1fr) auto;
+	}
 }
 </style>
