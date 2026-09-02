@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, h, watch } from 'vue';
+import { N8nButton } from '@n8n/design-system';
+import { useToast } from '@n8n/composables/useToast';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import {
 	useSimulatedOutputPreviewStore,
 	type SimulatedPreview,
 	type PreviewVerdict,
-	type OutputVerdict,
 } from '../simulatedOutputPreview.store';
 import { useSimulatedOutputPreviews } from '../composables/useSimulatedOutputPreviews';
 import OutputPreviewCard from './OutputPreviewCard.vue';
-import OutputVerdictModal from './OutputVerdictModal.vue';
-import { FINDING_SOURCES, createFinding, type Finding } from '@/experiments/findings/findings';
+import { FINDING_SOURCES, createFinding } from '@/experiments/findings/findings';
 
 const emit = defineEmits<{
 	stop: [];
@@ -21,6 +21,7 @@ useSimulatedOutputPreviews();
 
 const store = useSimulatedOutputPreviewStore();
 const nodeTypesStore = useNodeTypesStore();
+const toast = useToast();
 
 const pillLabel = computed(() =>
 	store.pillPhase === 'generating' ? 'Generating outputs…' : 'Running nodes…',
@@ -49,37 +50,51 @@ function behindTitle(preview: SimulatedPreview): string {
 	return 'Email';
 }
 
-/** 👎 opens the reason modal; 👍 dismisses straight away */
-const rejecting = ref<SimulatedPreview | null>(null);
-
 async function onVerdict(preview: SimulatedPreview, verdict: PreviewVerdict) {
 	if (verdict === 'down') {
-		rejecting.value = preview;
+		store.openDock(preview.id);
 		return;
 	}
 	await flyToNode(preview);
 	store.dismissPreview(preview.id, verdict);
-}
-
-async function onRejectSave(details: {
-	verdict: OutputVerdict;
-	reason: string;
-	correction?: string;
-	findings: Finding[];
-}) {
-	const preview = rejecting.value;
-	rejecting.value = null;
-	if (!preview) return;
-	await flyToNode(preview);
-	// "Mostly fine" is still a thumbs-down on the card, but the record keeps the
-	// distinction so one flagged field doesn't read as a rejected output.
-	store.dismissPreview(preview.id, 'down', {
-		reason: details.reason,
-		correction: details.correction,
-		outputVerdict: details.verdict,
-		findings: details.findings,
+	toast.showToast({
+		title: 'Saved as a reference',
+		message: h('span', [
+			'New runs get compared against this output ',
+			h(
+				N8nButton,
+				{
+					type: 'secondary',
+					size: 'small',
+					onClick: (event: MouseEvent) => {
+						event.stopPropagation();
+						store.openFromStack(preview.nodeName);
+						store.openDock(preview.id);
+					},
+				},
+				() => 'Add a note',
+			),
+		]),
+		type: 'success',
+		duration: 5000,
 	});
 }
+
+watch(
+	() => store.pillPhase,
+	(phase, previousPhase) => {
+		if (phase !== 'success' || previousPhase === 'success') return;
+		const changed = store.previews.some((preview) => store.changedSinceApproved(preview));
+		toast.showToast({
+			title: changed ? 'Run successful' : 'Workflow executed successfully',
+			message: changed
+				? outputsSubtitle.value
+				: `${store.runOutputsTotal} output${store.runOutputsTotal === 1 ? '' : 's'} generated`,
+			type: 'success',
+			duration: 5000,
+		});
+	},
+);
 
 /**
  * Model C: picking a side is a verdict on both outputs at once — the chosen one
@@ -193,7 +208,7 @@ async function flyToNode(preview: SimulatedPreview): Promise<void> {
 					>
 						<NodeIcon :node-type="nodeTypesStore.getNodeType(preview.nodeType)" :size="14" />
 						<span :class="$style.behindTitle">{{ behindTitle(preview) }}</span>
-						<span :class="$style.behindPreviewOnly">Preview only</span>
+						<span :class="$style.behindPreviewOnly">Preview here</span>
 					</button>
 					<OutputPreviewCard
 						v-if="store.frontPreview"
@@ -320,13 +335,6 @@ async function flyToNode(preview: SimulatedPreview): Promise<void> {
 				</Transition>
 			</div>
 		</Transition>
-
-		<OutputVerdictModal
-			v-if="rejecting"
-			:preview="rejecting"
-			@save="onRejectSave"
-			@cancel="rejecting = null"
-		/>
 	</div>
 </template>
 

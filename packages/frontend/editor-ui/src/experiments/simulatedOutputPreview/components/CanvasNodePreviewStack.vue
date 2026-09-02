@@ -8,6 +8,10 @@ const { name } = useCanvasNode();
 const store = useSimulatedOutputPreviewStore();
 
 const count = computed(() => store.stackCount(name.value));
+const latestApproved = computed(() => {
+	const stack = store.stacks[name.value] ?? [];
+	return stack[stack.length - 1]?.verdict === 'up';
+});
 
 function onClick(event: MouseEvent) {
 	event.stopPropagation();
@@ -18,7 +22,7 @@ function onClick(event: MouseEvent) {
 <template>
 	<button
 		v-if="count > 0"
-		:class="$style.stack"
+		:class="[$style.stack, { [$style.approved]: latestApproved }]"
 		title="View simulated output previews"
 		data-test-id="simulated-output-node-stack"
 		@click="onClick"
@@ -28,7 +32,7 @@ function onClick(event: MouseEvent) {
 		<span :class="$style.layerBack" />
 		<span :class="$style.layerMid" />
 		<span :class="$style.chip">
-			<N8nIcon icon="eye" size="xsmall" />
+			<N8nIcon :icon="latestApproved ? 'check' : 'eye'" size="xsmall" />
 			{{ count }} output{{ count === 1 ? '' : 's' }}
 		</span>
 	</button>
@@ -98,5 +102,17 @@ function onClick(event: MouseEvent) {
 .stack:hover .chip {
 	border-color: var(--color--primary);
 	color: var(--color--primary);
+}
+
+.approved {
+	.layerBack,
+	.layerMid,
+	.chip {
+		border-color: var(--border-color--success);
+	}
+
+	.chip {
+		color: var(--color--success);
+	}
 }
 </style>

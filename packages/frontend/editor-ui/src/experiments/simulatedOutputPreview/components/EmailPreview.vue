@@ -6,6 +6,7 @@ const props = defineProps<{
 	to?: string;
 	subject?: string;
 	body?: string;
+	expanded?: boolean;
 }>();
 
 const looksLikeHtml = computed(() => /<[a-z][^>]*>/i.test(props.body ?? ''));
@@ -32,7 +33,7 @@ const plainBody = computed(() =>
 				<span :class="[$style.headerValue, $style.subject]">{{ subject }}</span>
 			</div>
 		</div>
-		<div :class="$style.body">{{ plainBody }}</div>
+		<div :class="[$style.body, { [$style.expanded]: expanded }]">{{ plainBody }}</div>
 	</div>
 </template>
 
@@ -84,5 +85,9 @@ const plainBody = computed(() =>
 	text-wrap: pretty;
 	max-height: 180px;
 	overflow-y: auto;
+}
+
+.expanded {
+	max-height: none;
 }
 </style>

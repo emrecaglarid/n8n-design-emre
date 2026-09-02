@@ -5,6 +5,7 @@ const props = defineProps<{
 	channel?: string;
 	messageText?: string;
 	executedAt: number;
+	expanded?: boolean;
 }>();
 
 const channelLabel = computed(() => `#${(props.channel ?? 'channel').replace(/^#/, '')}`);
@@ -26,7 +27,7 @@ const time = computed(() =>
 					<span :class="$style.appBadge">APP</span>
 					<span :class="$style.time">{{ time }}</span>
 				</div>
-				<div :class="$style.text">{{ messageText }}</div>
+				<div :class="[$style.text, { [$style.expanded]: expanded }]">{{ messageText }}</div>
 			</div>
 		</div>
 	</div>
@@ -110,5 +111,9 @@ const time = computed(() =>
 	text-wrap: pretty;
 	max-height: 180px;
 	overflow-y: auto;
+}
+
+.expanded {
+	max-height: none;
 }
 </style>

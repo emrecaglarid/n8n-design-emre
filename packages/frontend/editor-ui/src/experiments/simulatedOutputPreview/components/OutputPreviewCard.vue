@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { N8nIcon } from '@n8n/design-system';
+import { N8nButton, N8nIcon, N8nIconButton } from '@n8n/design-system';
 import NodeIcon from '@/app/components/NodeIcon.vue';
 import { useNodeTypesStore } from '@/app/stores/nodeTypes.store';
 import { GOOGLE_GMAIL_NODE_TYPE } from '@/app/constants/nodeTypes';
@@ -12,7 +12,6 @@ import type {
 import SlackMessagePreview from './SlackMessagePreview.vue';
 import EmailPreview from './EmailPreview.vue';
 import DestinationDropdown from '@/experiments/destinationPreviews/DestinationDropdown.vue';
-import AudienceDropdown from '@/experiments/destinationPreviews/AudienceDropdown.vue';
 import type { PreviewDestination } from '@/experiments/destinationPreviews/surfaceDial';
 import { useVariantsStore } from '@/experiments/variants/variants.store';
 
@@ -34,14 +33,13 @@ const nodeTypesStore = useNodeTypesStore();
 const nodeType = computed(() => nodeTypesStore.getNodeType(props.preview.nodeType));
 
 const title = computed(() => {
-	if (props.preview.kind === 'slack') return 'Slack message';
+	if (props.preview.kind === 'slack') return 'Slack';
 	return props.preview.nodeType === GOOGLE_GMAIL_NODE_TYPE ? 'Gmail' : 'Email';
 });
 
-// The rendering surface is fixed by the destination node; the dropdowns only
-// move where the output would land and who can see it.
+// The rendering surface is fixed by the destination node; this only moves where it would land.
 const destination = ref<PreviewDestination>({ kind: 'preview' });
-const audience = ref<'you' | 'team'>('you');
+const expanded = ref(false);
 
 /**
  * Model C: ask which of two outputs is better instead of judging one. The two
@@ -61,10 +59,86 @@ const baselineText = computed(() => {
 const newText = computed(
 	() => (props.preview.kind === 'slack' ? props.preview.messageText : props.preview.body) ?? '',
 );
+
+const isLong = computed(() => newText.value.length > 240);
+
+interface DiffPart {
+	text: string;
+	changed: boolean;
+}
+
+/** Keep changed words visible until the shared diff helper lands. */
+function diffWords(previous: string, current: string): DiffPart[] {
+	const before = previous.match(/\s+|[^\s]+/g) ?? [];
+	const after = current.match(/\s+|[^\s]+/g) ?? [];
+	const lengths = Array.from({ length: before.length + 1 }, () =>
+		Array.from<number>({ length: after.length + 1 }).fill(0),
+	);
+
+	for (let beforeIndex = before.length - 1; beforeIndex >= 0; beforeIndex--) {
+		for (let afterIndex = after.length - 1; afterIndex >= 0; afterIndex--) {
+			lengths[beforeIndex][afterIndex] =
+				before[beforeIndex] === after[afterIndex]
+					? lengths[beforeIndex + 1][afterIndex + 1] + 1
+					: Math.max(lengths[beforeIndex + 1][afterIndex], lengths[beforeIndex][afterIndex + 1]);
+		}
+	}
+
+	const parts: DiffPart[] = [];
+	let beforeIndex = 0;
+	let afterIndex = 0;
+	while (afterIndex < after.length) {
+		if (beforeIndex < before.length && before[beforeIndex] === after[afterIndex]) {
+			parts.push({ text: after[afterIndex], changed: false });
+			beforeIndex++;
+			afterIndex++;
+		} else if (
+			beforeIndex < before.length &&
+			lengths[beforeIndex + 1][afterIndex] >= lengths[beforeIndex][afterIndex + 1]
+		) {
+			beforeIndex++;
+		} else {
+			parts.push({ text: after[afterIndex], changed: true });
+			afterIndex++;
+		}
+	}
+
+	return parts;
+}
+
+const diffParts = computed(() => diffWords(baselineText.value, newText.value));
+
+const receiptChannel = computed(() => {
+	if (destination.value.kind !== 'test') return '';
+	return destination.value.dm ? 'DM yourself' : `#${destination.value.channel.replace(/^#/, '')}`;
+});
 </script>
 
 <template>
 	<div
+		v-if="destination.kind === 'test'"
+		:class="[$style.card, $style.receipt]"
+		:data-simulated-preview-card="preview.id"
+		data-test-id="simulated-output-receipt"
+	>
+		<NodeIcon :node-type="nodeType" :size="16" />
+		<span :class="$style.title">{{ title }}</span>
+		<span :class="$style.receiptDestination">
+			<span :class="$style.receiptLabel">Sent to:</span>
+			<strong>{{ receiptChannel }}</strong>
+		</span>
+		<N8nIconButton
+			icon="x"
+			variant="outline"
+			size="small"
+			title="Dismiss"
+			aria-label="Dismiss output preview"
+			data-test-id="simulated-output-receipt-dismiss"
+			@click="emit('close')"
+		/>
+	</div>
+	<div
+		v-else
 		:class="[$style.card, baseline && $style.cardWide]"
 		:data-simulated-preview-card="preview.id"
 		data-test-id="simulated-output-card"
@@ -73,45 +147,67 @@ const newText = computed(
 			<NodeIcon :node-type="nodeType" :size="16" />
 			<span :class="$style.title">{{ title }}</span>
 			<DestinationDropdown v-model="destination" />
-			<AudienceDropdown v-model="audience" />
-			<button :class="$style.closeButton" title="Close" @click="emit('close')">
-				<N8nIcon icon="x" size="small" />
-			</button>
+			<N8nIconButton
+				icon="x"
+				variant="outline"
+				size="small"
+				title="Close"
+				aria-label="Close output preview"
+				data-test-id="simulated-output-close"
+				@click="emit('close')"
+			/>
 		</div>
 		<div v-if="baseline" :class="$style.compareBody" data-test-id="simulated-output-compare">
 			<div :class="[$style.comparePane, !asChoice && $style.comparePaneOld]">
 				<span :class="$style.compareLabel">{{
-					asChoice ? 'A — what you approved before' : 'Last approved output'
+					asChoice ? 'WHAT YOU APPROVED BEFORE' : 'LAST APPROVED'
 				}}</span>
 				<span :class="$style.compareText">{{ baselineText }}</span>
-				<button
+				<N8nButton
 					v-if="asChoice"
-					:class="$style.chooseButton"
+					variant="outline"
+					size="small"
 					data-test-id="simulated-output-choose-baseline"
 					@click="emit('choose', 'baseline')"
 				>
-					This one's better
-				</button>
+					This is better
+				</N8nButton>
 			</div>
 			<div :class="$style.comparePane">
-				<span :class="$style.compareLabel">{{ asChoice ? 'B — this run' : 'New output' }}</span>
-				<span :class="$style.compareText">{{ newText }}</span>
-				<button
+				<span :class="$style.compareLabel">THIS RUN</span>
+				<span :class="$style.compareText">
+					<template v-if="asChoice">{{ newText }}</template>
+					<template v-else>
+						<template v-for="(part, index) in diffParts" :key="index">
+							<mark v-if="part.changed" :class="$style.changed">{{ part.text }}</mark>
+							<template v-else>{{ part.text }}</template>
+						</template>
+					</template>
+				</span>
+				<N8nButton
 					v-if="asChoice"
-					:class="$style.chooseButton"
+					variant="outline"
+					size="small"
 					data-test-id="simulated-output-choose-new"
 					@click="emit('choose', 'new')"
 				>
-					This one's better
-				</button>
+					This is better
+				</N8nButton>
 			</div>
 		</div>
-		<div v-else :class="$style.body">
+		<div
+			v-else
+			:class="[
+				$style.body,
+				{ [$style.bodyCollapsed]: isLong && !expanded, [$style.bodyExpanded]: expanded },
+			]"
+		>
 			<SlackMessagePreview
 				v-if="preview.kind === 'slack'"
 				:channel="preview.channel"
 				:message-text="preview.messageText"
 				:executed-at="preview.executedAt"
+				:expanded="expanded"
 			/>
 			<EmailPreview
 				v-else
@@ -119,56 +215,39 @@ const newText = computed(
 				:to="preview.to"
 				:subject="preview.subject"
 				:body="preview.body"
+				:expanded="expanded"
 			/>
+			<div v-if="isLong && !expanded" :class="$style.fade" />
+			<N8nButton
+				v-if="isLong && !expanded"
+				:class="$style.showAll"
+				variant="outline"
+				size="small"
+				data-test-id="simulated-output-show-all"
+				@click="expanded = true"
+			>
+				Show all ▾
+			</N8nButton>
 		</div>
-		<div v-if="asChoice" :class="$style.footer">
-			<span :class="$style.chooseHint">Which is better?</span>
-		</div>
-		<div v-else :class="$style.footer">
-			<button
-				:class="$style.thumbsDownButton"
+		<div v-if="!asChoice && (!isLong || expanded)" :class="$style.footer">
+			<N8nIconButton
+				icon="thumbs-down"
+				variant="outline"
+				size="small"
 				title="Not right"
+				aria-label="Not right"
 				data-test-id="simulated-output-thumbs-down"
 				@click="emit('verdict', 'down')"
-			>
-				<svg
-					width="16"
-					height="16"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M17 14V2" />
-					<path
-						d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"
-					/>
-				</svg>
-			</button>
-			<button
-				:class="$style.looksGoodButton"
+			/>
+			<N8nButton
+				variant="outline"
+				size="small"
 				data-test-id="simulated-output-looks-good"
 				@click="emit('verdict', 'up')"
 			>
-				<svg
-					width="16"
-					height="16"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M7 10v12" />
-					<path
-						d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"
-					/>
-				</svg>
-				Looks good
-			</button>
+				<span>Looks good</span>
+				<N8nIcon icon="thumbs-up" size="small" />
+			</N8nButton>
 		</div>
 	</div>
 </template>
@@ -204,64 +283,53 @@ const newText = computed(
 	white-space: nowrap;
 }
 
-.closeButton {
+.body {
 	position: relative;
-	flex: 0 0 auto;
-	border: none;
-	background: transparent;
-	color: var(--color--text--tint-1);
-	cursor: pointer;
-	display: flex;
-	align-items: center;
-	padding: var(--spacing--4xs);
-
-	/* Visible target is ~24px; extend the hit area to ~40px without moving anything */
-	&::before {
-		content: '';
-		position: absolute;
-		inset: -8px;
-	}
-
-	&:hover {
-		color: var(--color--text);
-	}
+	padding: var(--spacing--xs);
 }
 
-.body {
-	padding: var(--spacing--xs);
+.bodyCollapsed {
+	max-height: calc(var(--line-height--lg) * 3 + var(--spacing--xl) + var(--spacing--sm));
+	overflow: hidden;
+}
+
+.fade {
+	position: absolute;
+	inset: auto 0 0;
+	height: var(--spacing--2xl);
+	background: linear-gradient(to bottom, transparent, var(--color--background--light-2));
+	pointer-events: none;
+}
+
+.showAll {
+	position: absolute;
+	left: 50%;
+	bottom: var(--spacing--2xs);
+	transform: translateX(-50%);
+}
+
+.receipt {
+	width: 566px;
+	flex-direction: row;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--2xs) var(--spacing--xs);
+}
+
+.receiptDestination {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--3xs);
+	font-size: var(--font-size--2xs);
+	color: var(--color--text);
+}
+
+.receiptLabel {
+	color: var(--color--text--tint-1);
 }
 
 .cardWide {
 	width: 720px;
-}
-
-/* Model C: choosing between two real outputs, instead of judging one */
-.chooseButton {
-	align-self: flex-start;
-	margin-top: var(--spacing--3xs);
-	padding: 5px 10px;
-	background: var(--color--background--light-3, #fff);
-	border: 1px solid var(--color--foreground);
-	border-radius: var(--radius);
-	font-size: var(--font-size--3xs);
-	font-weight: var(--font-weight--bold);
-	color: var(--color--text);
-	cursor: pointer;
-	transition-property: scale, border-color;
-	transition-duration: 100ms;
-
-	&:hover {
-		border-color: var(--color--primary);
-	}
-
-	&:active {
-		scale: 0.96;
-	}
-}
-
-.chooseHint {
-	font-size: var(--font-size--2xs);
-	color: var(--color--text--tint-1);
 }
 
 .compareBody {
@@ -288,6 +356,7 @@ const newText = computed(
 .compareLabel {
 	font-size: var(--font-size--3xs);
 	font-weight: var(--font-weight--bold);
+	letter-spacing: var(--letter-spacing--wide);
 	color: var(--color--text--tint-1);
 }
 
@@ -301,6 +370,13 @@ const newText = computed(
 	overflow-y: auto;
 }
 
+.changed {
+	background: var(--background--warning);
+	color: inherit;
+	border-radius: var(--radius--4xs);
+	padding-inline: var(--spacing--5xs);
+}
+
 .footer {
 	display: flex;
 	align-items: center;
@@ -308,67 +384,5 @@ const newText = computed(
 	gap: var(--spacing--2xs);
 	padding: var(--spacing--2xs) var(--spacing--xs);
 	border-top: var(--border);
-}
-
-.thumbsDownButton {
-	position: relative;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 36px;
-	min-height: 30px;
-	background: var(--color--background--light-3, var(--color--background));
-	border: 1px solid var(--color--foreground);
-	border-radius: var(--radius);
-	color: var(--color--text);
-	cursor: pointer;
-	transition-property: scale, border-color;
-	transition-duration: 100ms;
-
-	/* Extend the hit area vertically; ±4px horizontally stays inside the 8px gap */
-	&::before {
-		content: '';
-		position: absolute;
-		inset: -6px -4px;
-	}
-
-	&:hover {
-		border-color: var(--color--text--tint-1);
-	}
-
-	&:active {
-		scale: 0.96;
-	}
-}
-
-.looksGoodButton {
-	position: relative;
-	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	padding: 5px 12px;
-	background: var(--color--primary);
-	border: none;
-	border-radius: var(--radius);
-	color: #fff;
-	font-size: var(--font-size--2xs);
-	font-weight: var(--font-weight--bold);
-	cursor: pointer;
-	transition-property: scale, filter;
-	transition-duration: 100ms;
-
-	&::before {
-		content: '';
-		position: absolute;
-		inset: -6px -4px;
-	}
-
-	&:hover {
-		filter: brightness(1.05);
-	}
-
-	&:active {
-		scale: 0.96;
-	}
 }
 </style>
