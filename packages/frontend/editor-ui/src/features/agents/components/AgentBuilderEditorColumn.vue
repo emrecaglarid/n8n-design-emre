@@ -13,7 +13,7 @@ import type {
 } from '../types';
 import type { ToolOpenTarget } from './AgentCapabilitiesSection.types';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import AgentSessionsListView from '../views/AgentSessionsListView.vue';
+import AgentSessionsOverview from '@/experiments/agentSessions/AgentSessionsOverview.vue';
 import AgentAdvancedPanel from './AgentAdvancedPanel.vue';
 import AgentCapabilitiesSection from './AgentCapabilitiesSection.vue';
 import AgentChannelsSection from './AgentChannelsSection.vue';
@@ -204,11 +204,9 @@ const i18n = useI18n();
 					v-else-if="activeMainTab === 'sessions'"
 					data-testid="agent-sessions-tab-content"
 				>
-					<AgentSessionsListView
-						:embedded="true"
+					<AgentSessionsOverview
 						:project-id="projectId"
 						:agent-id="agentId"
-						:manage-store-lifecycle="false"
 						data-testid="agent-executions-panel"
 					/>
 				</AgentBuilderTabPanel>
