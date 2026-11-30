@@ -20,7 +20,7 @@ import { useTestCopyChat } from './useTestCopyChat';
 export function useTestCopyMessageList(
 	displayGroups: Ref<DisplayGroup[]>,
 	/** The agent finished its turn: nothing streams and nothing is being sent. */
-	isIdle: () => boolean = () => true,
+	_isIdle: () => boolean = () => true,
 ) {
 	const { store, isActive } = useTestCopyChat();
 
@@ -102,39 +102,10 @@ export function useTestCopyMessageList(
 
 	const thread = computed(() => store?.threadPlace ?? null);
 
-	/**
-	 * The last group of the first reply, once that turn is finished. It gets the
-	 * next-step line and keeps it, so the line does not move when the builder
-	 * sends more. A first turn whose changes were all made for real already
-	 * offers n8n Chat in its changes row, so it gets none.
-	 */
-	const nextStepGroupId = computed<string | undefined>(() => {
-		if (!store || !isActive.value) return undefined;
-		const groups = displayGroups.value;
-		const isUser = (group: (typeof groups)[number]) =>
-			group.kind === DISPLAY_GROUP_KIND.MESSAGE && group.message.role === CHAT_MESSAGE_ROLE.USER;
-		const firstUser = groups.findIndex(isUser);
-		if (firstUser === -1) return undefined;
-		const secondUser = groups.findIndex((group, index) => index > firstUser && isUser(group));
-		const turnEnd = secondUser === -1 ? groups.length : secondUser;
-		// The first turn is still running while it is the newest one and the chat is busy.
-		if (secondUser === -1 && !isIdle()) return undefined;
-		const last = groups[turnEnd - 1];
-		if (!last || turnEnd - 1 <= firstUser) return undefined;
-		if (last.kind === DISPLAY_GROUP_KIND.BACKGROUND_JOB_SIGNAL) return undefined;
-		if (
-			last.kind === DISPLAY_GROUP_KIND.TOOL_RUN
-				? last.active
-				: last.message.role !== CHAT_MESSAGE_ROLE.ASSISTANT
-		) {
-			return undefined;
-		}
-		const turnChanges = groups
-			.slice(firstUser + 1, turnEnd)
-			.flatMap((group) => turnChangesByGroupId.value.get(group.id) ?? []);
-		if (turnChanges.length > 0 && turnChanges.every((change) => change.appliedAt)) return undefined;
-		return last.id;
-	});
+	/** A test chat with messages: it gets the test header at the top. */
+	const isTestChat = computed(
+		() => Boolean(store) && isActive.value && displayGroups.value.length > 0,
+	);
 
-	return { channelSendByGroupId, turnChangesByGroupId, thread, nextStepGroupId };
+	return { channelSendByGroupId, turnChangesByGroupId, thread, isTestChat };
 }

@@ -234,3 +234,16 @@ export function splitBoldText(text: string): Array<{ text: string; bold: boolean
 				: { text: part, bold: false },
 		);
 }
+
+/**
+ * The Slack channel a test simulates, from the agent's Slack trigger, for
+ * example "#support". Null when the agent has none. Swap this to read the
+ * channel from somewhere else.
+ */
+export function getSimulatedSlackChannel(
+	channels: ReadonlyArray<{ label: string }>,
+): string | null {
+	const label = channels[0]?.label?.trim();
+	if (!label) return null;
+	return label.startsWith('#') ? label : `#${label}`;
+}

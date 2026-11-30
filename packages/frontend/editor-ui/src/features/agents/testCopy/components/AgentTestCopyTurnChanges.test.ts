@@ -50,42 +50,73 @@ const changes: AgentTestChange[] = [
 ];
 
 describe('AgentTestCopyTurnChanges', () => {
-	it('folds the changes of a turn into one row per app', async () => {
+	it('lists each held action as a row named by verb and target', async () => {
 		const { getByText, findByText } = renderComponent({
 			props: { changes },
 			pinia: createTestingPinia(),
 		});
 
-		await userEvent.click(getByText('3 actions on hold'));
+		expect(getByText('Send email to maja.k@mail.test')).toBeInTheDocument();
+		expect(getByText('Post in #support')).toBeInTheDocument();
+		expect(getByText('Reply in #support thread')).toBeInTheDocument();
+		expect(getByText('Run 3 actions')).toBeInTheDocument();
 
-		expect(await findByText('Nothing was sent or saved.')).toBeInTheDocument();
-		expect(getByText('Gmail: 1 email')).toBeInTheDocument();
-		expect(getByText('Slack: 2 messages')).toBeInTheDocument();
-
-		await userEvent.click(getByText('Gmail: 1 email'));
+		await userEvent.click(getByText('Send email to maja.k@mail.test'));
 
 		expect(await findByText('To maja.k@mail.test')).toBeInTheDocument();
 		expect(getByText('Your order #1006')).toBeInTheDocument();
-		expect(getByText('Not sent')).toBeInTheDocument();
+		expect(getByText('Held in test')).toBeInTheDocument();
+	});
+
+	it('labels a held Slack post as outgoing', async () => {
+		const { getByText, findByText } = renderComponent({
+			props: { changes: [changes[1]] },
+			pinia: createTestingPinia(),
+		});
+
+		await userEvent.click(getByText('Post in #support'));
+
+		expect(await findByText('Agent would post')).toBeInTheDocument();
 	});
 
 	it('makes the changes of the turn after the builder confirms', async () => {
 		const pinia = createTestingPinia();
 		const store = useAgentTestCopyStore(pinia);
-		const { getByText, findByText } = renderComponent({ props: { changes }, pinia });
+		const { getByText, getAllByText, findByText, findAllByText } = renderComponent({
+			props: { changes },
+			pinia,
+		});
 
-		await userEvent.click(getByText('3 actions on hold'));
-		await userEvent.click(await findByText('Run them'));
+		await userEvent.click(getByText('Run 3 actions'));
 
 		expect(await findByText('Run these actions for real?')).toBeInTheDocument();
-		expect(getByText('Send 1 email')).toBeInTheDocument();
-		expect(getByText('Post 2 messages')).toBeInTheDocument();
+		expect(getByText('Send email')).toBeInTheDocument();
+		expect(getByText('maja.k@mail.test, Your order #1006')).toBeInTheDocument();
+		expect(getByText('Post message')).toBeInTheDocument();
+		expect(getByText('Reply in thread')).toBeInTheDocument();
+		expect(getAllByText('#support')).toHaveLength(2);
 		expect(store.applyChanges).not.toHaveBeenCalled();
 
-		await userEvent.click(getByText('Run actions'));
+		// The modal's confirm button has the same label as the button that opened it.
+		const runButtons = await findAllByText('Run 3 actions');
+		await userEvent.click(runButtons[runButtons.length - 1]);
 
 		expect(store.applyChanges).toHaveBeenCalledTimes(1);
 		expect(store.applyChanges).toHaveBeenCalledWith(['email', 'message-1', 'message-2']);
+	});
+
+	it('runs a single held action in one click, without the dialog', async () => {
+		const pinia = createTestingPinia();
+		const store = useAgentTestCopyStore(pinia);
+		const { getByText, queryByText } = renderComponent({
+			props: { changes: [changes[0]] },
+			pinia,
+		});
+
+		await userEvent.click(getByText('Run 1 action'));
+
+		expect(store.applyChanges).toHaveBeenCalledWith(['email']);
+		expect(queryByText('Run these actions for real?')).toBeNull();
 	});
 
 	it('says the changes were made when every change went through', async () => {
@@ -93,48 +124,31 @@ describe('AgentTestCopyTurnChanges', () => {
 			...change,
 			appliedAt: '2026-11-17T10:05:00.000Z',
 		}));
-		const { getByText, findByText, queryByText } = renderComponent({
+		const { findByText, queryByText } = renderComponent({
 			props: { changes: applied },
 			pinia: createTestingPinia(),
 		});
 
-		await userEvent.click(getByText('3 actions done'));
-
 		expect(await findByText(/^Done in your real apps at/)).toBeInTheDocument();
-		expect(queryByText('Run them')).toBeNull();
+		expect(queryByText('Run 3 actions')).toBeNull();
 	});
 
-	it('offers to keep going in n8n Chat only when every change went through', async () => {
-		const pinia = createTestingPinia({
-			initialState: {
-				settings: { settings: { envFeatureFlags: { N8N_ENV_FEAT_AGENT_TEST_COPIES: 'true' } } },
-			},
-		});
+	it('says how many went through after a partial run', async () => {
+		const pinia = createTestingPinia();
 		const store = useAgentTestCopyStore(pinia);
-		// Getters can be set in tests with the testing Pinia.
-		Object.assign(store, { contextAgentId: 'agent-1' });
+		Object.assign(store, { applyErrors: { 'message-2': 'Channel not found' } });
 		const applied = changes.map((change) => ({
 			...change,
 			appliedAt: '2026-11-17T10:05:00.000Z',
 		}));
-		const done = renderComponent({ props: { changes: applied }, pinia });
-
-		await userEvent.click(done.getByText('3 actions done'));
-		expect(await done.findByText('Keep going in n8n Chat')).toBeInTheDocument();
-		done.unmount();
-
-		Object.assign(store, { applyErrors: { 'message-2': 'Channel not found' } });
-		const partly = renderComponent({
+		const { findByText, queryByText } = renderComponent({
 			props: { changes: [applied[0], applied[1], changes[2]] },
 			pinia,
 		});
 
-		await userEvent.click(partly.getByText('2 of 3 actions done'));
 		expect(
-			await partly.findByText(
-				"2 of 3 actions went through. The others didn't, and nothing was retried.",
-			),
+			await findByText("2 of 3 actions went through. The others didn't, and nothing was retried."),
 		).toBeInTheDocument();
-		expect(partly.queryByText('Keep going in n8n Chat')).toBeNull();
+		expect(queryByText('Keep going in n8n Chat')).toBeNull();
 	});
 });

@@ -1,77 +1,42 @@
 <script setup lang="ts">
 import type { AgentTestChange } from '@n8n/api-types';
-import { N8nAiActivityStep, N8nAiActivityStepGroup, N8nButton } from '@n8n/design-system';
+import {
+	N8nAiActivityStep,
+	N8nButton,
+	N8nIcon,
+	N8nTooltip,
+	type IconName,
+} from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, ref } from 'vue';
 
-import { useTestCopyCountLabels } from '../useTestCopyCountLabels';
 import { useOptionalAgentTestCopyStore } from '../testCopy.store';
-import { formatTestCopyTime, groupChangesByApp } from '../testCopy.utils';
-import AgentTestCopyAppIcon from './AgentTestCopyAppIcon.vue';
-import AgentTestCopyChangePreview from './AgentTestCopyChangePreview.vue';
+import { sortChangesNewestFirst } from '../testCopy.utils';
+import { useHeldActionNames } from '../useHeldActionNames';
+import { useTurnHeldActions } from '../useTurnHeldActions';
 import AgentTestCopyApplyModal from './AgentTestCopyApplyModal.vue';
-import AgentTestCopyOpenInChat from './AgentTestCopyOpenInChat.vue';
+import AgentTestCopyChangePreview from './AgentTestCopyChangePreview.vue';
 
-/** The changes of one assistant turn, folded like the tool calls above it. */
-const props = defineProps<{
-	changes: AgentTestChange[];
-	/** Set when the tool calls row sits right above, so the two rows stay close. */
-	afterSteps?: boolean;
-}>();
+/**
+ * The held actions of one assistant turn: plain rows under the reply, each
+ * opening on what it would do, and the run button at the end.
+ */
+const props = defineProps<{ changes: AgentTestChange[] }>();
 
 const i18n = useI18n();
 const store = useOptionalAgentTestCopyStore();
-const { appRowLabel } = useTestCopyCountLabels();
-
-const total = computed(() => props.changes.length);
-const doneCount = computed(() => props.changes.filter((change) => change.appliedAt).length);
-const failedCount = computed(
-	() => props.changes.filter((change) => !change.appliedAt && store?.applyErrors[change.id]).length,
-);
-const allDone = computed(() => total.value > 0 && doneCount.value === total.value);
-/** Changes were made once; nothing is retried, so the action does not come back. */
-const attempted = computed(() => doneCount.value > 0 || failedCount.value > 0);
-
-const label = computed(() => {
-	if (allDone.value) {
-		return i18n.baseText('agents.testCopy.turnChanges.made', {
-			adjustToNumber: total.value,
-			interpolate: { count: String(total.value) },
-		});
-	}
-	if (attempted.value) {
-		return i18n.baseText('agents.testCopy.turnChanges.partlyMade', {
-			interpolate: { done: String(doneCount.value), count: String(total.value) },
-		});
-	}
-	return i18n.baseText('agents.testCopy.turnChanges', {
-		adjustToNumber: total.value,
-		interpolate: { count: String(total.value) },
-	});
-});
+const held = useTurnHeldActions(() => props.changes);
+const { actionName } = useHeldActionNames();
 
 const modalOpen = ref(false);
 const applying = ref(false);
 
-const noteText = computed(() => {
-	if (allDone.value) {
-		const latest = props.changes
-			.map((change) => change.appliedAt ?? '')
-			.sort()
-			.at(-1);
-		return i18n.baseText('agents.testCopy.turnChanges.doneNote', {
-			interpolate: { time: latest ? formatTestCopyTime(latest) : '' },
-		});
-	}
-	if (attempted.value) {
-		return i18n.baseText('agents.testCopy.turnChanges.partlyNote', {
-			interpolate: { done: String(doneCount.value), count: String(total.value) },
-		});
-	}
-	return i18n.baseText('agents.testCopy.turnChanges.note');
-});
-
-const canApply = computed(() => Boolean(store) && !attempted.value);
+const runLabel = computed(() =>
+	i18n.baseText('agents.testCopy.apply.start', {
+		adjustToNumber: held.total.value,
+		interpolate: { count: String(held.total.value) },
+	}),
+);
 
 /** One change at a time, in the order the agent made them. Never retried. */
 async function makeChanges() {
@@ -86,68 +51,67 @@ async function makeChanges() {
 	}
 }
 
-/** Apps in the order of their first change; changes oldest first, as in the chat. */
-const apps = computed(() =>
-	groupChangesByApp(props.changes)
-		.map((group) => ({ ...group, changes: [...group.changes].reverse() }))
-		.reverse(),
-);
+/** One action runs at once; two or more are confirmed first. */
+function onRun() {
+	if (props.changes.length === 1) void makeChanges();
+	else modalOpen.value = true;
+}
+
+/** Actions in the order the agent made them. */
+const ordered = computed(() => [...sortChangesNewestFirst(props.changes)].reverse());
+
+function rowIcon(change: AgentTestChange): IconName {
+	if (change.appliedAt) return 'check';
+	if (store?.applyErrors[change.id]) return 'triangle-alert';
+	return 'pause';
+}
 
 const changeIds = computed(() => props.changes.map((change) => change.id).join(' '));
 </script>
 
 <template>
 	<div
-		:class="[$style.turnChanges, { [$style.afterSteps]: afterSteps }]"
+		:class="$style.turnChanges"
 		:data-test-copy-change-ids="changeIds"
 		data-testid="agent-test-copy-turn-changes"
 	>
-		<N8nAiActivityStepGroup :label="label" size="medium">
-			<!-- The apps after the label, so the label lines up with the tool calls row above. -->
-			<template #header-trailing>
-				<span :class="$style.appIcons" aria-hidden="true">
-					<AgentTestCopyAppIcon
-						v-for="app in apps"
-						:key="app.key"
-						:app-key="app.appKey"
-						:size="14"
-					/>
-				</span>
+		<N8nAiActivityStep
+			v-for="change in ordered"
+			:key="change.id"
+			:label="actionName(change)"
+			:data-test-copy-change-id="change.id"
+		>
+			<template #prefix>
+				<N8nIcon :icon="rowIcon(change)" :size="14" :class="$style.rowIcon" />
 			</template>
-			<!-- First, one line that says what this is, with the action beside it. -->
-			<div :class="$style.noteBox" data-testid="agent-test-copy-turn-changes-note">
-				<p :class="$style.noteText">{{ noteText }}</p>
+			<div :class="$style.preview">
+				<AgentTestCopyChangePreview :change="change" />
+			</div>
+		</N8nAiActivityStep>
+		<div v-if="held.canApply.value" :class="$style.actions">
+			<N8nTooltip
+				:content="i18n.baseText('agents.testCopy.turnChanges.runTooltip')"
+				placement="bottom"
+			>
 				<N8nButton
-					v-if="canApply"
 					variant="outline"
 					size="small"
-					:class="$style.noteAction"
-					:label="i18n.baseText('agents.testCopy.apply.start', { adjustToNumber: total })"
+					icon="play"
+					:label="runLabel"
+					:loading="applying && changes.length === 1"
 					data-testid="agent-test-copy-apply"
 					data-attr="agent-test-copy-apply"
-					@click="modalOpen = true"
+					@click="onRun"
 				/>
-				<!-- Every change went through: the next step is to keep going for real. -->
-				<AgentTestCopyOpenInChat v-else-if="allDone" kind="keepGoing" :class="$style.noteAction" />
-			</div>
-			<N8nAiActivityStep v-for="app in apps" :key="app.key" :label="appRowLabel(app)">
-				<template #prefix>
-					<span
-						:class="$style.appIcon"
-						:data-test-copy-app-change-ids="app.changes.map((change) => change.id).join(' ')"
-					>
-						<AgentTestCopyAppIcon :app-key="app.appKey" :size="14" />
-					</span>
-				</template>
-				<div :class="$style.tiles">
-					<AgentTestCopyChangePreview
-						v-for="change in app.changes"
-						:key="change.id"
-						:change="change"
-					/>
-				</div>
-			</N8nAiActivityStep>
-		</N8nAiActivityStepGroup>
+			</N8nTooltip>
+		</div>
+		<p
+			v-else-if="held.attempted.value"
+			:class="$style.noteText"
+			data-testid="agent-test-copy-turn-changes-note"
+		>
+			{{ held.note.value }}
+		</p>
 		<AgentTestCopyApplyModal
 			v-model:open="modalOpen"
 			:changes="changes"
@@ -158,55 +122,35 @@ const changeIds = computed(() => props.changes.map((change) => change.id).join('
 </template>
 
 <style lang="scss" module>
+/* Rows take the full width, so a long name like "Send email to …" stays whole. */
 .turnChanges {
-	margin: 0 0 var(--spacing--sm);
-}
-
-/* The tool calls row keeps its own bottom margin, so this row moves up to it. */
-.afterSteps {
-	margin-top: calc(var(--spacing--sm) * -1);
-}
-
-.appIcon {
-	display: inline-flex;
-	flex-shrink: 0;
-}
-
-/* The apps that changed, in color, so a turn with held changes stands out from its reads. */
-.appIcons {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--spacing--4xs);
-	flex-shrink: 0;
-}
-
-.tiles {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--2xs);
+	align-items: stretch;
+	gap: var(--spacing--5xs);
+}
+
+.rowIcon {
+	flex-shrink: 0;
+	color: var(--text-color--subtle);
+}
+
+.preview {
 	max-width: min(calc(var(--spacing--5xl) * 2), 100%);
 	margin: var(--spacing--3xs) 0 var(--spacing--xs);
 }
 
-/* No box: the note and its button share one line; the button wraps under it when narrow. */
-.noteBox {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--spacing--3xs) var(--spacing--xs);
-	margin: var(--spacing--3xs) 0 var(--spacing--2xs);
-}
-
 .noteText {
 	min-width: 0;
-	margin: 0;
+	margin: var(--spacing--3xs) 0 0;
 	color: var(--text-color--subtle);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
 	overflow-wrap: anywhere;
 }
 
-.noteAction {
-	flex-shrink: 0;
+.actions {
+	align-self: flex-start;
+	margin: var(--spacing--2xs) 0 0;
 }
 </style>

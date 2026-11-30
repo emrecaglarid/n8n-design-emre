@@ -35,35 +35,20 @@ defineProps<{
 			:class="$style.icon"
 			:size="64"
 		/>
-		<!-- In a test chat the title says it is safe; the name moves into it. -->
+		<!-- In a test chat: the name, a "Safe testing" tag, and what a test does with the user's apps. -->
 		<template v-if="isTestCopyActive">
-			<N8nText tag="h3" step="xl" bold :class="$style.line">{{
-				i18n.baseText('agents.testCopy.emptyState.title', {
-					interpolate: { name: agentConfig?.name ?? '' },
-				})
-			}}</N8nText>
-			<!-- What a test does with the user's apps: reads are real, writes are held. -->
+			<N8nText tag="h3" step="xl" bold :class="$style.line">{{ agentConfig?.name }}</N8nText>
+			<span :class="$style.tag" data-testid="agent-test-copy-safe-tag">
+				<N8nIcon icon="flask-conical" :size="12" />
+				{{ i18n.baseText('agents.testCopy.emptyState.tag') }}
+			</span>
 			<span :class="[$style.line, $style.facts]" data-testid="agent-test-copy-facts">
 				<span :class="$style.fact">
-					<span :class="$style.factIcon"><N8nIcon icon="check" :size="12" /></span>
+					<N8nIcon icon="play" :size="12" :class="$style.factIcon" />
 					{{ i18n.baseText('agents.testCopy.emptyState.reads') }}
 				</span>
 				<span :class="$style.fact">
-					<!-- Two plain strokes: the icon set's pause is two filled bars, too heavy next to the check. -->
-					<span :class="$style.factIcon">
-						<svg
-							width="12"
-							height="12"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.5"
-							stroke-linecap="round"
-							aria-hidden="true"
-						>
-							<path d="M9 6v12M15 6v12" />
-						</svg>
-					</span>
+					<N8nIcon icon="pause" :size="12" :class="$style.factIcon" />
 					{{ i18n.baseText('agents.testCopy.emptyState.holds') }}
 				</span>
 			</span>
@@ -112,10 +97,11 @@ defineProps<{
 	text-wrap: balance;
 }
 
+/* The two lines start at the same edge, so their icons line up. */
 .facts {
 	display: flex;
 	flex-direction: column;
-	align-items: center;
+	align-items: flex-start;
 	gap: var(--spacing--3xs);
 }
 
@@ -129,14 +115,23 @@ defineProps<{
 }
 
 .factIcon {
-	display: inline-grid;
-	place-items: center;
 	flex-shrink: 0;
-	width: var(--spacing--md);
-	height: var(--spacing--md);
+	color: var(--text-color);
+}
+
+/* A small pill under the name: the pane is a safe test. */
+.tag {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	margin-block: var(--spacing--4xs) var(--spacing--2xs);
+	padding: var(--spacing--5xs) var(--spacing--2xs);
 	border-radius: var(--radius--full);
 	background-color: var(--background--subtle);
-	color: var(--text-color);
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--xs);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--md);
 }
 
 .icon {

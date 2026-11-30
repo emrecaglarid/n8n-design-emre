@@ -67,8 +67,8 @@ import {
 
 import { AGENT_BUILDER_STANDALONE_KEY } from './agentBuilderInjectionKeys';
 import AgentTestCopyChannelMessage from '../testCopy/components/AgentTestCopyChannelMessage.vue';
-import AgentTestCopyNextStep from '../testCopy/components/AgentTestCopyNextStep.vue';
 import AgentTestCopyThreadNote from '../testCopy/components/AgentTestCopyThreadNote.vue';
+import AgentTestCopySimulatedReply from '../testCopy/components/AgentTestCopySimulatedReply.vue';
 import AgentTestCopyThreadReply from '../testCopy/components/AgentTestCopyThreadReply.vue';
 import AgentTestCopyTurnChanges from '../testCopy/components/AgentTestCopyTurnChanges.vue';
 import { useTestCopyMessageList } from '../testCopy/useTestCopyMessageList';
@@ -278,11 +278,16 @@ const {
 	channelSendByGroupId: testChannelSends,
 	turnChangesByGroupId: testTurnChanges,
 	thread: testThread,
-	nextStepGroupId: testNextStepGroupId,
+	isTestChat,
 } = useTestCopyMessageList(
 	displayGroups,
 	() => props.messagingState === 'idle' && !streamingGroupId.value,
 );
+
+/** Prototype (test copies): a reply is framed as simulated when it held actions, and always in a Slack session. */
+function isFramedTestReply(groupId: string, content: string | undefined): boolean {
+	return testTurnChanges.value.has(groupId) || Boolean(testThread.value && content);
+}
 const taskSummaryGroupIds = computed(() =>
 	getTaskSummaryGroupIds(visibleMessages.value, displayGroups.value),
 );
@@ -729,7 +734,11 @@ watch(
 		:data-test-copy-slack-thread="testThread ? '' : undefined"
 		@scroll.passive="onScroll"
 	>
-		<AgentTestCopyThreadNote v-if="testThread" :label="testThread.label" :session-id="sessionId" />
+		<AgentTestCopyThreadNote
+			v-if="testThread || isTestChat"
+			:label="testThread?.label"
+			:session-id="sessionId"
+		/>
 		<template v-for="group in displayGroups" :key="group.id">
 			<div
 				v-if="dividerLabels.has(group.id)"
@@ -766,11 +775,6 @@ watch(
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.executionId"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
-					/>
-					<AgentTestCopyTurnChanges
-						v-if="testTurnChanges.has(group.id)"
-						:changes="testTurnChanges.get(group.id)!"
-						:after-steps="getGroupToolCalls(group.id).steps.length > 0"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
@@ -825,23 +829,31 @@ watch(
 						:retry-disabled="retryDisabled"
 						@retry="emit('retry', $event)"
 					/>
-					<AgentTestCopyThreadReply
-						v-else-if="testThread && group.finalMessage?.content"
-						:text="group.finalMessage.content"
-						:time="group.finalMessage.createdAt"
-					/>
-					<div
-						v-else-if="group.finalMessage?.content"
-						:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+					<!-- Prototype (test copies): the reply and the actions it held, in one dashed frame when simulated. -->
+					<AgentTestCopySimulatedReply
+						v-else
+						:framed="isFramedTestReply(group.id, group.finalMessage?.content)"
+						:slack="Boolean(testThread)"
+						:changes="testTurnChanges.get(group.id)"
 					>
-						<div :class="$style.markdownContent">
-							<AgentMarkdownChunk
-								:source="group.finalMessage.content"
-								:can-open-build="standaloneBuilder && canSendToAssistant"
-								@open-build="onBuildLink($event, group.finalMessage)"
-							/>
+						<AgentTestCopyThreadReply
+							v-if="testThread && group.finalMessage?.content"
+							:text="group.finalMessage.content"
+							:time="group.finalMessage.createdAt"
+						/>
+						<div
+							v-else-if="group.finalMessage?.content"
+							:class="{ [$style.chatMessageError]: group.finalMessage.status === 'error' }"
+						>
+							<div :class="$style.markdownContent">
+								<AgentMarkdownChunk
+									:source="group.finalMessage.content"
+									:can-open-build="standaloneBuilder && canSendToAssistant"
+									@open-build="onBuildLink($event, group.finalMessage)"
+								/>
+							</div>
 						</div>
-					</div>
+					</AgentTestCopySimulatedReply>
 					<AgentBudgetNoticeCard
 						v-for="notice in group.budgetNotices"
 						:key="notice.id"
@@ -849,6 +861,15 @@ watch(
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
+					/>
+					<!-- Prototype (test copies): held actions of a turn whose reply is a summary or an error. -->
+					<AgentTestCopyTurnChanges
+						v-if="
+							testTurnChanges.has(group.id) &&
+							(taskSummaryGroupIds.has(group.id) ||
+								(group.finalMessage && isRetryableChatError(group.finalMessage)))
+						"
+						:changes="testTurnChanges.get(group.id)!"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>
@@ -902,7 +923,6 @@ watch(
 						:class="$style.typingIndicator"
 					/>
 				</N8nChatMessage>
-				<AgentTestCopyNextStep v-if="testNextStepGroupId === group.id" />
 			</div>
 			<div
 				v-else
@@ -944,11 +964,6 @@ watch(
 						:dismissed-tool-call-ids="dismissedFixToolCallIds"
 						:execution-id="group.message.executionId"
 						@fix-with-assistant="onFixWithAssistant(group, $event)"
-					/>
-					<AgentTestCopyTurnChanges
-						v-if="testTurnChanges.has(group.id)"
-						:changes="testTurnChanges.get(group.id)!"
-						:after-steps="getGroupToolCalls(group.id).steps.length > 0"
 					/>
 					<div
 						v-for="result in getGroupToolCalls(group.id).hostResults"
@@ -1023,16 +1038,47 @@ watch(
 							</N8nLink>
 						</template>
 					</div>
-					<AgentTestCopyThreadReply
+					<!-- Prototype (test copies): the reply and the actions it held, in one dashed frame when simulated. -->
+					<AgentTestCopySimulatedReply
 						v-else-if="
-							testThread &&
 							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
-							group.message.content &&
-							!isRetryableChatError(group.message)
+							!isRetryableChatError(group.message) &&
+							isFramedTestReply(group.id, group.message.content)
 						"
-						:text="group.message.content"
-						:time="group.message.createdAt"
-					/>
+						framed
+						:slack="Boolean(testThread)"
+						:changes="testTurnChanges.get(group.id)"
+					>
+						<AgentTestCopyThreadReply
+							v-if="testThread && group.message.content"
+							:text="group.message.content"
+							:time="group.message.createdAt"
+						/>
+						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
+							<div
+								v-if="item.type === 'text'"
+								:class="[
+									$style.markdownContent,
+									{ [$style.chatMessageError]: group.message.status === 'error' },
+								]"
+							>
+								<AgentMarkdownChunk
+									:source="item.text"
+									:can-open-build="standaloneBuilder && canSendToAssistant"
+									@open-build="onBuildLink($event, group.message)"
+								/>
+							</div>
+							<div v-else :class="$style.interactives">
+								<InteractiveCard
+									:payload="item.payload"
+									@submit="
+										(resumeData, onAccepted) =>
+											onInteractiveSubmit(item.payload, resumeData, onAccepted)
+									"
+								/>
+							</div>
+						</template>
+					</AgentTestCopySimulatedReply>
 					<template v-else>
 						<AgentChatRetryError
 							v-if="isRetryableChatError(group.message)"
@@ -1074,6 +1120,16 @@ watch(
 						:can-increase="canIncreaseForNotice(notice)"
 						:pending="budgetIncreasePending"
 						@increase="emit('increase-budget', $event)"
+					/>
+					<!-- Prototype (test copies): held actions of a turn whose reply is a summary, a stop report or an error. -->
+					<AgentTestCopyTurnChanges
+						v-if="
+							testTurnChanges.has(group.id) &&
+							(taskSummaryGroupIds.has(group.id) ||
+								Boolean(group.message.stopReport) ||
+								isRetryableChatError(group.message))
+						"
+						:changes="testTurnChanges.get(group.id)!"
 					/>
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).end" />
 					<template #after-actions>
@@ -1166,7 +1222,6 @@ watch(
 						:class="$style.typingIndicator"
 					/>
 				</N8nChatMessage>
-				<AgentTestCopyNextStep v-if="testNextStepGroupId === group.id" />
 			</div>
 		</template>
 
@@ -1232,7 +1287,6 @@ watch(
  * full-width pieces bleed out with negative margins (clipped by the scroll area).
  */
 .slackThread {
-	--test-copy--next-step-inset: 0;
 	--test-copy--surface-top: light-dark(
 		color-mix(in srgb, var(--color--purple-500) 4%, var(--background--surface)),
 		color-mix(in srgb, var(--color--purple-300) 2%, var(--background--surface))
@@ -1266,12 +1320,6 @@ watch(
 	background-color: var(--background--surface);
 	box-shadow: 0 0 0 100vh var(--background--surface);
 	clip-path: inset(-100vh 0 0 0);
-}
-
-/* The next step stays under the first reply, inside the thread: its line runs to the pane edges. */
-.slackThread :global([data-testid='agent-test-copy-next-step']) {
-	margin-inline: -100vw;
-	padding-inline: 100vw;
 }
 
 .slackThread :global([class*='assistantContent']) {

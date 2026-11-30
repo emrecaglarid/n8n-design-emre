@@ -2,6 +2,7 @@ import { formatTestChannelMessage, type AgentTestChange } from '@n8n/api-types';
 import { describe, expect, it } from 'vitest';
 
 import {
+	getSimulatedSlackChannel,
 	assignChannelSends,
 	getChannelMessages,
 	getCountNoun,
@@ -197,5 +198,17 @@ describe('getTurnChanges reply place', () => {
 
 		expect(result.changes.get('tools')?.map((item) => item.id)).toEqual(['row']);
 		expect(result.replies.get('text')?.id).toBe('reply');
+	});
+});
+
+describe('getSimulatedSlackChannel', () => {
+	it('names the channel of the first Slack connection, with a hash', () => {
+		expect(getSimulatedSlackChannel([{ label: '#support' }])).toBe('#support');
+		expect(getSimulatedSlackChannel([{ label: 'support' }])).toBe('#support');
+	});
+
+	it('returns null when the agent has no Slack channel', () => {
+		expect(getSimulatedSlackChannel([])).toBeNull();
+		expect(getSimulatedSlackChannel([{ label: ' ' }])).toBeNull();
 	});
 });

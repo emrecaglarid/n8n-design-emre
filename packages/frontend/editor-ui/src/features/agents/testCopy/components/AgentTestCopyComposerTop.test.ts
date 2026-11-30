@@ -80,7 +80,7 @@ describe('AgentTestCopyStarterChips', () => {
 
 		expect(examples(container)).toHaveLength(1);
 		expect(getByText('A customer asks about #1002')).toBeInTheDocument();
-		expect(getByText('Or test as if on Slack')).toBeInTheDocument();
+		expect(getByText('Simulate a #support message')).toBeInTheDocument();
 		await userEvent.click(examples(container)[0]);
 		expect(emitted().pick).toEqual([['Where is my order #1002?']]);
 	});

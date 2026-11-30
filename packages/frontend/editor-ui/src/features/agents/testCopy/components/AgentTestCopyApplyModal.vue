@@ -1,17 +1,12 @@
 <script setup lang="ts">
 import type { AgentTestChange } from '@n8n/api-types';
-import { N8nButton, N8nText } from '@n8n/design-system';
-import type { BaseTextKey } from '@n8n/i18n';
+import { N8nButton, N8nScrollArea, N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed } from 'vue';
 
 import AgentModal from '../../components/modals/AgentModal.vue';
-import {
-	getCountNoun,
-	groupChangesByApp,
-	type AgentTestChangeGroup,
-	type TestCopyCountNoun,
-} from '../testCopy.utils';
+import { sortChangesNewestFirst } from '../testCopy.utils';
+import { useHeldActionNames } from '../useHeldActionNames';
 import AgentTestCopyAppIcon from './AgentTestCopyAppIcon.vue';
 
 /** Asks before the changes of a test turn run in the real apps. */
@@ -28,27 +23,13 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const { actionTitle, actionDetail } = useHeldActionNames();
 
-/** One plain sentence per app, said as the action it takes, for example "Send 1 email". */
-const ACTION_KEYS: Record<TestCopyCountNoun, BaseTextKey> = {
-	email: 'agents.testCopy.apply.action.email',
-	message: 'agents.testCopy.apply.action.message',
-	row: 'agents.testCopy.apply.action.row',
-	contact: 'agents.testCopy.apply.action.contact',
-	record: 'agents.testCopy.apply.action.record',
-	change: 'agents.testCopy.apply.action.change',
-};
+/** About six rows; more scroll inside the dialog. */
+const LIST_MAX_HEIGHT = 'min(50vh, calc(var(--spacing--5xl) * 3))';
 
-function actionLabel(group: AgentTestChangeGroup): string {
-	const count = group.changes.length;
-	return i18n.baseText(ACTION_KEYS[getCountNoun(group.changes)], {
-		adjustToNumber: count,
-		interpolate: { count: String(count) },
-	});
-}
-
-/** Apps in the order of their first change, as in the changes row. */
-const apps = computed(() => groupChangesByApp(props.changes).reverse());
+/** Actions in the order the agent made them. */
+const actions = computed(() => [...sortChangesNewestFirst(props.changes)].reverse());
 </script>
 
 <template>
@@ -63,17 +44,34 @@ const apps = computed(() => groupChangesByApp(props.changes).reverse());
 		<N8nText tag="p" :class="$style.body">
 			{{ i18n.baseText('agents.testCopy.apply.body') }}
 		</N8nText>
-		<ul :class="$style.list" data-testid="agent-test-copy-apply-list">
-			<li v-for="app in apps" :key="app.key" :class="$style.item">
-				<AgentTestCopyAppIcon :app-key="app.appKey" :size="16" />
-				<span>{{ actionLabel(app) }}</span>
-			</li>
-		</ul>
+		<!-- Long lists scroll here; the title, this line and the buttons stay in place. -->
+		<div :class="$style.scroll">
+			<N8nScrollArea :max-height="LIST_MAX_HEIGHT" type="auto">
+				<ul :class="$style.list" data-testid="agent-test-copy-apply-list">
+					<li v-for="change in actions" :key="change.id" :class="$style.item">
+						<AgentTestCopyAppIcon :app-key="change.appKey" :size="16" :class="$style.icon" />
+						<span :class="$style.itemText">
+							<span :class="$style.title" :title="actionTitle(change)">{{
+								actionTitle(change)
+							}}</span>
+							<span :class="$style.detail" :title="actionDetail(change)">{{
+								actionDetail(change)
+							}}</span>
+						</span>
+					</li>
+				</ul>
+			</N8nScrollArea>
+		</div>
 		<template #footerActions>
 			<N8nButton
 				variant="solid"
 				:loading="applying"
-				:label="i18n.baseText('agents.testCopy.apply.confirmButton')"
+				:label="
+					i18n.baseText('agents.testCopy.apply.start', {
+						adjustToNumber: changes.length,
+						interpolate: { count: String(changes.length) },
+					})
+				"
 				data-testid="agent-test-copy-apply-confirm"
 				@click="emit('confirm')"
 			/>
@@ -86,11 +84,14 @@ const apps = computed(() => groupChangesByApp(props.changes).reverse());
 	margin: 0 0 var(--spacing--sm);
 }
 
-/* A plain list: the app icon marks each row, no bullet. */
+/* The list sits between two lines, so it reads as one block when it scrolls. */
+.scroll {
+	border-block: var(--border-width) var(--border-style)
+		var(--border-color--light, var(--border-color));
+}
+
+/* A plain list: the app icon marks each row, no bullet. A line between rows. */
 .list {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--2xs);
 	margin: 0;
 	padding: 0;
 	list-style: none;
@@ -98,9 +99,47 @@ const apps = computed(() => groupChangesByApp(props.changes).reverse());
 
 .item {
 	display: flex;
-	align-items: center;
-	gap: var(--spacing--2xs);
-	font-size: var(--font-size--sm);
+	align-items: flex-start;
+	gap: var(--spacing--xs);
+	padding: var(--spacing--xs) 0;
+
+	& + & {
+		border-top: var(--border-width) var(--border-style)
+			var(--border-color--light, var(--border-color));
+	}
+}
+
+/* Lines up with the title line. */
+.icon {
+	flex-shrink: 0;
+	margin-top: var(--spacing--5xs);
+}
+
+.itemText {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--5xs);
+	min-width: 0;
+}
+
+/* One line each, so every row has the same height. */
+.title,
+.detail {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.title {
 	color: var(--text-color);
+	font-size: var(--font-size--sm);
+	font-weight: var(--font-weight--medium);
+	line-height: var(--line-height--md);
+}
+
+.detail {
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--xs);
+	line-height: var(--line-height--md);
 }
 </style>

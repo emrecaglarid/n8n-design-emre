@@ -6,6 +6,7 @@ import { computed, nextTick, useTemplateRef, watch } from 'vue';
 
 import { useAgentTestCopyStore } from '../testCopy.store';
 import { flyIn, markFlightStart } from '../testCopyChipFlight';
+import { getSimulatedSlackChannel } from '../testCopy.utils';
 import AgentTestCopyAppIcon from './AgentTestCopyAppIcon.vue';
 
 /**
@@ -31,6 +32,14 @@ const showSlackChip = computed(() => store.channels.length > 0 && !store.selecte
 const showExamples = computed(
 	() => props.draftEmpty && (store.isLoadingSuggestions || examples.value.length > 0),
 );
+
+/** "Simulate a #support message", from the channel of the agent's Slack trigger. */
+const slackChipLabel = computed(() => {
+	const channel = getSimulatedSlackChannel(store.channels);
+	return channel
+		? i18n.baseText('agents.testCopy.channel.try', { interpolate: { channel } })
+		: i18n.baseText('agents.testCopy.channel.tryFallback');
+});
 
 const slackChip = useTemplateRef<HTMLElement>('slackChip');
 
@@ -83,7 +92,7 @@ function selectSlack(label: string) {
 			@click="selectSlack(store.channels[0].label)"
 		>
 			<AgentTestCopyAppIcon app-key="slack" :size="14" />
-			<span :class="$style.text">{{ i18n.baseText('agents.testCopy.channel.try') }}</span>
+			<span :class="$style.text">{{ slackChipLabel }}</span>
 		</button>
 	</div>
 </template>

@@ -94,13 +94,18 @@ const otherBody = computed(() => {
 			<span :class="$style.pre">{{ change.email.body }}</span>
 		</template>
 
-		<AgentTestCopySlackMessage
-			v-else-if="change.kind === 'message' && change.message"
-			:sender-name="senderName"
-			:text="change.message.text"
-			:time="change.createdAt"
-			is-app
-		/>
+		<!-- Outgoing: the label keeps it from reading as the message the test started with. -->
+		<template v-else-if="change.kind === 'message' && change.message">
+			<span :class="$style.meta" data-testid="agent-test-copy-would-post">
+				{{ i18n.baseText('agents.testCopy.preview.wouldPost') }}
+			</span>
+			<AgentTestCopySlackMessage
+				:sender-name="senderName"
+				:text="change.message.text"
+				:time="change.createdAt"
+				is-app
+			/>
+		</template>
 
 		<div v-else-if="change.kind === 'row' && change.row" :class="$style.sheetScroll">
 			<table :class="$style.sheet">

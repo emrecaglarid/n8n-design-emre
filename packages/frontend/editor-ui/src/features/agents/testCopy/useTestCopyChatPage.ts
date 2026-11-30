@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, toValue, watch, type MaybeRefOrGetter } from
 import { TIME } from '@/app/constants/durations';
 
 import { useOptionalAgentTestCopyStore } from './testCopy.store';
+import { getSimulatedSlackChannel } from './testCopy.utils';
 
 /** The server can store a channel reply just after the stream ends. */
 const LATE_REFRESH_DELAY = TIME.SECOND;
@@ -53,15 +54,18 @@ export function useTestCopyChatPage(options: {
 	/** The picker shows only before the first message. After it, the placeholder is the only cue. */
 	const showPlaceControl = computed(() => hasChannels.value && !store?.isPlaceLocked);
 
+	/** The input says the message is simulated, in a Slack session and in a plain test chat. */
 	const placeholder = computed(() => {
-		const channel = store?.sendChannel;
-		if (!channel) return toValue(options.placeholder);
-		return i18n.baseText(
-			store?.isPlaceLocked
-				? 'agents.testCopy.channel.placeholderThread'
-				: 'agents.testCopy.channel.placeholder',
-			{ interpolate: { label: channel.label } },
-		);
+		if (!store?.isActive) return toValue(options.placeholder);
+		if (store.sendChannel) {
+			const channel = getSimulatedSlackChannel([store.sendChannel]);
+			return channel
+				? i18n.baseText('agents.testCopy.channel.placeholder', { interpolate: { label: channel } })
+				: i18n.baseText('agents.testCopy.channel.placeholderFallback');
+		}
+		const name = toValue(options.agentName)?.trim();
+		if (!name) return toValue(options.placeholder);
+		return i18n.baseText('agents.testCopy.chat.placeholder', { interpolate: { name } });
 	});
 
 	/** Every send of a Slack session goes to its thread, the first one and each follow-up. */
