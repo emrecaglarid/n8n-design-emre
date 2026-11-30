@@ -1,4 +1,4 @@
-import type { AgentSseEvent, AgentTestChannelContext } from '@n8n/api-types';
+import type { AgentJsonConfig, AgentSseEvent, AgentTestChannelContext } from '@n8n/api-types';
 import { useI18n } from '@n8n/i18n';
 import { isRecord } from '@n8n/utils/is-record';
 import { computed, onBeforeUnmount, toValue, watch, type MaybeRefOrGetter } from 'vue';
@@ -20,6 +20,7 @@ export function useTestCopyChatPage(options: {
 	sessionId: MaybeRefOrGetter<string | undefined>;
 	placeholder: MaybeRefOrGetter<string | undefined>;
 	agentName: MaybeRefOrGetter<string | undefined>;
+	agentPersonalisation?: MaybeRefOrGetter<AgentJsonConfig['personalisation'] | null | undefined>;
 }) {
 	const store = useOptionalAgentTestCopyStore();
 	const i18n = useI18n();
@@ -40,6 +41,12 @@ export function useTestCopyChatPage(options: {
 	watch(
 		() => toValue(options.agentName),
 		(name) => store?.setAgentName(name?.trim() ?? ''),
+		{ immediate: true },
+	);
+
+	watch(
+		() => toValue(options.agentPersonalisation),
+		(personalisation) => store?.setAgentPersonalisation(personalisation ?? null),
 		{ immediate: true },
 	);
 

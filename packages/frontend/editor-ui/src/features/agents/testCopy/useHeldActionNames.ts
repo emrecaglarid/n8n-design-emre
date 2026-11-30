@@ -56,8 +56,8 @@ export function useHeldActionNames() {
 		return change.title;
 	}
 
-	/** Verb and target on one line, for example "Send email to maja.k@mail.test". */
-	function actionName(change: AgentTestChange): string {
+	/** What the agent would do, on one line, for example "Would send an email to maja.k@mail.test". */
+	function actionName(change: AgentTestChange, options: { alsoPost?: boolean } = {}): string {
 		if (change.kind === 'email' && change.email) {
 			return i18n.baseText('agents.testCopy.held.email', {
 				interpolate: { target: change.email.to.join(', ') },
@@ -65,7 +65,11 @@ export function useHeldActionNames() {
 		}
 		if (change.kind === 'message' && change.message) {
 			return i18n.baseText(
-				change.message.inThread ? 'agents.testCopy.held.reply' : 'agents.testCopy.held.message',
+				change.message.inThread
+					? 'agents.testCopy.held.reply'
+					: options.alsoPost
+						? 'agents.testCopy.held.messageAlso'
+						: 'agents.testCopy.held.message',
 				{ interpolate: { target: channelLabel(change.message.channel) } },
 			);
 		}

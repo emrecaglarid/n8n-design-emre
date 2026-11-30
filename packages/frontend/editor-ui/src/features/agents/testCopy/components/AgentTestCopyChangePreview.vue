@@ -55,9 +55,8 @@ const status = computed(() => {
 		);
 	}
 	if (applyError.value) return i18n.baseText('agents.testCopy.status.failed');
-	return i18n.baseText(
-		isSend.value ? 'agents.testCopy.status.notSent' : 'agents.testCopy.status.notSaved',
-	);
+	// Held: the container's "Held in test" label already says it.
+	return undefined;
 });
 
 /** The agent posts the message, so it shows under the agent's name. */
@@ -94,18 +93,13 @@ const otherBody = computed(() => {
 			<span :class="$style.pre">{{ change.email.body }}</span>
 		</template>
 
-		<!-- Outgoing: the label keeps it from reading as the message the test started with. -->
-		<template v-else-if="change.kind === 'message' && change.message">
-			<span :class="$style.meta" data-testid="agent-test-copy-would-post">
-				{{ i18n.baseText('agents.testCopy.preview.wouldPost') }}
-			</span>
-			<AgentTestCopySlackMessage
-				:sender-name="senderName"
-				:text="change.message.text"
-				:time="change.createdAt"
-				is-app
-			/>
-		</template>
+		<AgentTestCopySlackMessage
+			v-else-if="change.kind === 'message' && change.message"
+			:sender-name="senderName"
+			:text="change.message.text"
+			:time="change.createdAt"
+			is-app
+		/>
 
 		<div v-else-if="change.kind === 'row' && change.row" :class="$style.sheetScroll">
 			<table :class="$style.sheet">

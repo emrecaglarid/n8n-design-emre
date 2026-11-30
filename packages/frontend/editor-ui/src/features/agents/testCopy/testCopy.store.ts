@@ -1,4 +1,5 @@
 import type {
+	AgentJsonConfig,
 	AgentTestChange,
 	AgentTestChannel,
 	AgentTestCopyInfo,
@@ -42,6 +43,8 @@ export const useAgentTestCopyStore = defineStore('agentTestCopy', () => {
 	const channelSends = ref<Record<string, TestChannelSend[]>>({});
 	/** Name of the agent under test. Its writes to a chat app show under this name. */
 	const agentName = ref('');
+	/** Avatar of the agent under test, for its reply in a test chat. */
+	const agentPersonalisation = ref<AgentJsonConfig['personalisation'] | null>(null);
 	/** Label of the channel chosen in the composer. `null` is the chat. */
 	const selectedChannelLabel = ref<string | null>(null);
 	/**
@@ -240,6 +243,10 @@ export const useAgentTestCopyStore = defineStore('agentTestCopy', () => {
 		agentName.value = name;
 	}
 
+	function setAgentPersonalisation(personalisation: AgentJsonConfig['personalisation'] | null) {
+		agentPersonalisation.value = personalisation;
+	}
+
 	function selectChannel(label: string | null) {
 		selectedChannelLabel.value = label;
 	}
@@ -264,6 +271,8 @@ export const useAgentTestCopyStore = defineStore('agentTestCopy', () => {
 		isLoadingSuggestions,
 		agentName,
 		setAgentName,
+		agentPersonalisation,
+		setAgentPersonalisation,
 		setContext,
 		clearContext,
 		refreshChanges,

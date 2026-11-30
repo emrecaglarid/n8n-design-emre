@@ -829,12 +829,13 @@ watch(
 						:retry-disabled="retryDisabled"
 						@retry="emit('retry', $event)"
 					/>
-					<!-- Prototype (test copies): the reply and the actions it held, in one dashed frame when simulated. -->
+					<!-- Prototype (test copies): the reply and the actions it held, one list in a dashed card when simulated. -->
 					<AgentTestCopySimulatedReply
 						v-else
 						:framed="isFramedTestReply(group.id, group.finalMessage?.content)"
-						:slack="Boolean(testThread)"
+						:slack-channel="testThread?.label"
 						:changes="testTurnChanges.get(group.id)"
+						:reply-text="group.finalMessage?.content"
 					>
 						<AgentTestCopyThreadReply
 							v-if="testThread && group.finalMessage?.content"
@@ -1038,7 +1039,7 @@ watch(
 							</N8nLink>
 						</template>
 					</div>
-					<!-- Prototype (test copies): the reply and the actions it held, in one dashed frame when simulated. -->
+					<!-- Prototype (test copies): the reply and the actions it held, one list in a dashed card when simulated. -->
 					<AgentTestCopySimulatedReply
 						v-else-if="
 							group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT &&
@@ -1046,8 +1047,9 @@ watch(
 							isFramedTestReply(group.id, group.message.content)
 						"
 						framed
-						:slack="Boolean(testThread)"
+						:slack-channel="testThread?.label"
 						:changes="testTurnChanges.get(group.id)"
+						:reply-text="group.message.content"
 					>
 						<AgentTestCopyThreadReply
 							v-if="testThread && group.message.content"

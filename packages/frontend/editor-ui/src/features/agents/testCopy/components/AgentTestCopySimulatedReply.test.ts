@@ -9,6 +9,9 @@ import AgentTestCopySimulatedReply from './AgentTestCopySimulatedReply.vue';
 vi.mock('./AgentTestCopyAppIcon.vue', () => ({
 	default: { template: '<span data-testid="app-icon" />' },
 }));
+vi.mock('../../components/AgentPersonalisationIcon.vue', () => ({
+	default: { template: '<span data-testid="agent-avatar" />' },
+}));
 
 const renderComponent = createComponentRenderer(AgentTestCopySimulatedReply, {
 	slots: { default: '<p>I emailed Maya</p>' },
@@ -25,33 +28,43 @@ const email: AgentTestChange = {
 	email: { to: ['maja.k@mail.test'], subject: 'Your order', body: 'Hi Maja' },
 };
 
+const pinia = () =>
+	createTestingPinia({
+		initialState: {
+			agentTestCopy: {
+				firstMessageText: 'Where is my order?',
+			},
+		},
+	});
+
 describe('AgentTestCopySimulatedReply', () => {
-	it('frames the reply and its held actions in one container', () => {
+	it('holds the message and the held actions in one list under "Held in test"', () => {
 		const { container, getByText } = renderComponent({
-			props: { framed: true, changes: [email] },
-			pinia: createTestingPinia(),
+			props: { framed: true, changes: [email], replyText: 'I emailed Maya' },
+			pinia: pinia(),
 		});
 
 		const frame = container.querySelector('[data-testid="agent-test-copy-simulated-reply"]');
-		expect(frame).toHaveTextContent('Simulated reply');
+		expect(frame).toHaveTextContent('Held in test');
+		expect(frame).toHaveTextContent('Reply');
 		expect(frame).toHaveTextContent('I emailed Maya');
-		expect(frame).toHaveTextContent('Send email to maja.k@mail.test');
+		expect(frame).toHaveTextContent('Would send an email to maja.k@mail.test');
 		expect(getByText('Run 1 action')).toBeInTheDocument();
 	});
 
-	it('says what the agent would post in a Slack session', () => {
+	it('names the post in a Slack session', () => {
 		const { getByText } = renderComponent({
-			props: { framed: true, slack: true },
-			pinia: createTestingPinia(),
+			props: { framed: true, slackChannel: '#support', replyText: 'Checked it' },
+			pinia: pinia(),
 		});
 
-		expect(getByText('Agent would post')).toBeInTheDocument();
+		expect(getByText('Would post in #support')).toBeInTheDocument();
 	});
 
 	it('renders the reply as is when not framed', () => {
 		const { container, getByText } = renderComponent({
 			props: { framed: false },
-			pinia: createTestingPinia(),
+			pinia: pinia(),
 		});
 
 		expect(container.querySelector('[data-testid="agent-test-copy-simulated-reply"]')).toBeNull();

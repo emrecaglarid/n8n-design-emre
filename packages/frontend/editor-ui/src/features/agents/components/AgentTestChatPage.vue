@@ -75,6 +75,7 @@ const {
 	sessionId: () => props.effectiveSessionId,
 	placeholder: () => props.placeholder,
 	agentName: () => props.localConfig?.name ?? props.agent?.name,
+	agentPersonalisation: () => props.localConfig?.personalisation,
 });
 provide(AGENT_TEST_COPY_CHAT_KEY, true);
 

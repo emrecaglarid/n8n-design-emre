@@ -247,3 +247,20 @@ export function getSimulatedSlackChannel(
 	if (!label) return null;
 	return label.startsWith('#') ? label : `#${label}`;
 }
+
+/**
+ * The person the test is about, for "Would reply to Maja". It comes from the
+ * starter the message was picked from ("Maja asks about …"), or from "I'm Maja"
+ * in the message. Null when neither names one.
+ */
+export function getStarterPersonName(
+	firstMessageText: string,
+	suggestions: ReadonlyArray<{ text: string; title?: string }>,
+): string | null {
+	const text = firstMessageText.trim();
+	if (!text) return null;
+	const starter = suggestions.find((suggestion) => suggestion.text.trim() === text);
+	const fromTitle = starter?.title?.match(/^([A-Z][\p{L}'-]+)\s/u)?.[1];
+	if (fromTitle) return fromTitle;
+	return text.match(/\bI(?:'|’)m ([A-Z][\p{L}-]+)/u)?.[1] ?? null;
+}

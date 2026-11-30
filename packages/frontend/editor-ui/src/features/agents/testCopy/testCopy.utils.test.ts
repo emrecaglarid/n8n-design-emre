@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	getSimulatedSlackChannel,
+	getStarterPersonName,
 	assignChannelSends,
 	getChannelMessages,
 	getCountNoun,
@@ -210,5 +211,23 @@ describe('getSimulatedSlackChannel', () => {
 	it('returns null when the agent has no Slack channel', () => {
 		expect(getSimulatedSlackChannel([])).toBeNull();
 		expect(getSimulatedSlackChannel([{ label: ' ' }])).toBeNull();
+	});
+});
+
+describe('getStarterPersonName', () => {
+	const suggestions = [
+		{ text: 'Where is my order #1006?', title: 'Maja asks about her tent order' },
+	];
+
+	it('takes the person from the starter the message came from', () => {
+		expect(getStarterPersonName('Where is my order #1006?', suggestions)).toBe('Maja');
+	});
+
+	it('falls back to "I\'m <name>" in the message', () => {
+		expect(getStarterPersonName("I'm Ines, is my stove here?", [])).toBe('Ines');
+	});
+
+	it('returns null when no person is named', () => {
+		expect(getStarterPersonName('Where is my order?', [])).toBeNull();
 	});
 });

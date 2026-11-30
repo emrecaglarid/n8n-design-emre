@@ -50,33 +50,61 @@ const changes: AgentTestChange[] = [
 ];
 
 describe('AgentTestCopyTurnChanges', () => {
-	it('lists each held action as a row named by verb and target', async () => {
-		const { getByText, findByText } = renderComponent({
+	it('lists each held action as a row that says what the agent would do', async () => {
+		const { getByText, findByText, queryByText } = renderComponent({
 			props: { changes },
 			pinia: createTestingPinia(),
 		});
 
-		expect(getByText('Send email to maja.k@mail.test')).toBeInTheDocument();
-		expect(getByText('Post in #support')).toBeInTheDocument();
-		expect(getByText('Reply in #support thread')).toBeInTheDocument();
+		expect(getByText('Would send an email to maja.k@mail.test')).toBeInTheDocument();
+		expect(getByText('Would post in #support')).toBeInTheDocument();
+		expect(getByText('Would reply in the #support thread')).toBeInTheDocument();
 		expect(getByText('Run 3 actions')).toBeInTheDocument();
+		expect(queryByText('To maja.k@mail.test')).toBeNull();
 
-		await userEvent.click(getByText('Send email to maja.k@mail.test'));
+		await userEvent.click(getByText('Would send an email to maja.k@mail.test'));
 
 		expect(await findByText('To maja.k@mail.test')).toBeInTheDocument();
 		expect(getByText('Your order #1006')).toBeInTheDocument();
-		expect(getByText('Held in test')).toBeInTheDocument();
+		expect(queryByText('Held in test')).toBeNull();
 	});
 
-	it('labels a held Slack post as outgoing', async () => {
-		const { getByText, findByText } = renderComponent({
-			props: { changes: [changes[1]] },
+	it('opens the message row first and keeps one row open at a time', async () => {
+		const { getByText, queryByText } = renderComponent({
+			props: { changes, messageLabel: 'Would reply to Maja' },
+			slots: { message: '<p>It ships Friday</p>' },
 			pinia: createTestingPinia(),
 		});
 
-		await userEvent.click(getByText('Post in #support'));
+		expect(getByText('Would reply to Maja')).toBeInTheDocument();
+		expect(getByText('It ships Friday')).toBeInTheDocument();
 
-		expect(await findByText('Agent would post')).toBeInTheDocument();
+		await userEvent.click(getByText('Would send an email to maja.k@mail.test'));
+
+		expect(queryByText('It ships Friday')).toBeNull();
+		expect(getByText('To maja.k@mail.test')).toBeInTheDocument();
+
+		await userEvent.click(getByText('Would reply to Maja'));
+
+		expect(getByText('It ships Friday')).toBeInTheDocument();
+		expect(queryByText('To maja.k@mail.test')).toBeNull();
+	});
+
+	it('does not list a held post that is the message itself', () => {
+		const { queryByText, getByText } = renderComponent({
+			props: {
+				changes,
+				messageLabel: 'Would post in #support',
+				messageText: 'Checked it',
+				messageIsPost: true,
+			},
+			pinia: createTestingPinia(),
+		});
+
+		expect(queryByText('Would reply in the #support thread')).toBeNull();
+		expect(getByText('Would also post in #support')).toBeInTheDocument();
+		// The run count still covers every held action.
+		expect(getByText('Run 3 actions')).toBeInTheDocument();
 	});
 
 	it('makes the changes of the turn after the builder confirms', async () => {
