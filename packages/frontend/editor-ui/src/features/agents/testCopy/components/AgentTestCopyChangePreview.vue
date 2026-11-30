@@ -59,7 +59,7 @@ const status = computed(() => {
 		);
 	}
 	if (applyError.value) return i18n.baseText('agents.testCopy.status.failed');
-	// Held: the container's "Held in test" label already says it.
+	// Held: the card header ("4 actions on hold") already says it.
 	return undefined;
 });
 

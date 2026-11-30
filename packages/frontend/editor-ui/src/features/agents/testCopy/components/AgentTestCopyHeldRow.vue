@@ -102,9 +102,9 @@ function onLeave(element: Element, done: () => void) {
 	display: flex;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	width: calc(100% + var(--spacing--2xs) * 2);
+	/* The hover fill stays within the row's dividers. */
+	width: 100%;
 	min-width: 0;
-	margin-inline: calc(var(--spacing--2xs) * -1);
 	padding: var(--spacing--xs) var(--spacing--2xs);
 	border: none;
 	border-radius: var(--radius);
@@ -171,7 +171,7 @@ function onLeave(element: Element, done: () => void) {
 
 /* The padding sits inside, so the height animation runs from and to zero. */
 .contentInner {
-	padding-bottom: var(--spacing--sm);
+	padding-block: var(--spacing--xs) var(--spacing--sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

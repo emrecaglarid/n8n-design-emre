@@ -40,7 +40,7 @@ const messageLabel = computed(() => {
 		: i18n.baseText('agents.testCopy.would.reply');
 });
 
-/** "4 held in test": the count is the held actions, not the reply row. */
+/** "4 actions on hold": the count is the held actions, not the reply row. */
 const headerLabel = computed(() => {
 	const count = props.changes?.length ?? 0;
 	return count > 0

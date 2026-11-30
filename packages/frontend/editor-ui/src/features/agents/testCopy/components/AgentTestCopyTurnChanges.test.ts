@@ -67,7 +67,7 @@ describe('AgentTestCopyTurnChanges', () => {
 
 		expect(await findByText('To maja.k@mail.test')).toBeInTheDocument();
 		expect(getByText('Your order #1006')).toBeInTheDocument();
-		expect(queryByText('Held in test')).toBeNull();
+		expect(queryByText('On hold')).toBeNull();
 	});
 
 	it('opens the message row first and keeps one row open at a time', async () => {

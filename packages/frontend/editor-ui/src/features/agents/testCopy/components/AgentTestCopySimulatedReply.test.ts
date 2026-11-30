@@ -38,14 +38,14 @@ const pinia = () =>
 	});
 
 describe('AgentTestCopySimulatedReply', () => {
-	it('holds the message and the held actions in one list under "Held in test"', () => {
+	it('holds the message and the held actions in one list under the on-hold header', () => {
 		const { container, getByText } = renderComponent({
 			props: { framed: true, changes: [email], replyText: 'I emailed Maya' },
 			pinia: pinia(),
 		});
 
 		const frame = container.querySelector('[data-testid="agent-test-copy-simulated-reply"]');
-		expect(frame).toHaveTextContent('1 held in test');
+		expect(frame).toHaveTextContent('1 action on hold');
 		expect(frame).toHaveTextContent('Reply');
 		expect(frame).toHaveTextContent('I emailed Maya');
 		expect(frame).toHaveTextContent('Would send an email to maja.k@mail.test');
@@ -60,7 +60,7 @@ describe('AgentTestCopySimulatedReply', () => {
 
 		expect(getByText('Would post in #support')).toBeInTheDocument();
 		// No held actions: the header has no count.
-		expect(getByText('Held in test')).toBeInTheDocument();
+		expect(getByText('On hold')).toBeInTheDocument();
 	});
 
 	it('renders the reply as is when not framed', () => {
