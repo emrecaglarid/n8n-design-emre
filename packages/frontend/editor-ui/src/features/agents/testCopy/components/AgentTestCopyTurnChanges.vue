@@ -128,6 +128,11 @@ const changeIds = computed(() => props.changes.map((change) => change.id).join('
 	flex-direction: column;
 	align-items: stretch;
 	gap: var(--spacing--5xs);
+
+	/* The step button stops at 90% of the row; a held row may use the full width. */
+	> [data-test-copy-change-id] > div > button {
+		max-width: 100%;
+	}
 }
 
 .rowIcon {
