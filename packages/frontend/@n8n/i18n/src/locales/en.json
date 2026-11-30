@@ -9492,6 +9492,7 @@
 	"agents.testCopy.thread.about": "About this test",
 	"agents.testCopy.thread.simulated": "Simulated",
 	"agents.testCopy.held.label": "Held in test",
+	"agents.testCopy.held.count": "{count} held in test | {count} held in test",
 	"agents.testCopy.held.preview": "Preview",
 	"agents.testCopy.would.replyTo": "Would reply to {name}",
 	"agents.testCopy.would.reply": "Reply",

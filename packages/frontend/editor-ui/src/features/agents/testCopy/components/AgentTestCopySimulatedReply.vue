@@ -39,6 +39,17 @@ const messageLabel = computed(() => {
 		? i18n.baseText('agents.testCopy.would.replyTo', { interpolate: { name } })
 		: i18n.baseText('agents.testCopy.would.reply');
 });
+
+/** "4 held in test": the count is the held actions, not the reply row. */
+const headerLabel = computed(() => {
+	const count = props.changes?.length ?? 0;
+	return count > 0
+		? i18n.baseText('agents.testCopy.held.count', {
+				adjustToNumber: count,
+				interpolate: { count: String(count) },
+			})
+		: i18n.baseText('agents.testCopy.held.label');
+});
 </script>
 
 <template>
@@ -47,9 +58,13 @@ const messageLabel = computed(() => {
 		<svg :class="$style.dashes" aria-hidden="true">
 			<rect :class="$style.dashRect" x="0.5" y="0.5" />
 		</svg>
-		<span :class="$style.label">
-			<N8nIcon icon="pause" :size="12" />
-			{{ i18n.baseText('agents.testCopy.held.label') }}
+		<!-- The card's header; in a Slack session it stays in view while a long post scrolls. -->
+		<span
+			:class="[$style.label, { [$style.sticky]: slackChannel }]"
+			data-testid="agent-test-copy-held-label"
+		>
+			<N8nIcon icon="pause" :size="14" />
+			{{ headerLabel }}
 		</span>
 		<AgentTestCopyTurnChanges
 			:changes="changes ?? []"
@@ -77,12 +92,17 @@ const messageLabel = computed(() => {
 <style lang="scss" module>
 /* One white card, also on the tinted background of a Slack session. */
 .frame {
+	/* Header and footer bands run to the inside of the dashed border, on a grey one step darker than the card. */
+	--test-copy--card-inset: calc(var(--spacing--md) - 1px);
+	--test-copy--card-band: var(--background--subtle);
+	--test-copy--card-band-radius: calc(var(--radius--lg) - 1px);
+	--test-copy--footer-line: none;
+
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--3xs);
-	margin-block: var(--spacing--2xs);
-	padding: var(--spacing--xs) var(--spacing--sm) var(--spacing--sm);
+	margin-block: var(--spacing--sm);
+	padding: var(--spacing--sm) var(--spacing--md) var(--spacing--md);
 	border-radius: var(--radius--lg);
 	background-color: var(--background--surface);
 }
@@ -111,13 +131,26 @@ const messageLabel = computed(() => {
 	display: contents;
 }
 
+/* The header band: grey, from the card's top edge, apart from the rows. */
 .label {
-	display: inline-flex;
+	display: flex;
 	align-items: center;
-	gap: var(--spacing--4xs);
-	color: var(--text-color--subtle);
-	font-size: var(--font-size--2xs);
+	gap: var(--spacing--3xs);
+	margin: calc(var(--spacing--sm) * -1 + 1px) calc(var(--test-copy--card-inset) * -1)
+		var(--spacing--2xs);
+	padding: calc(var(--spacing--sm) - 1px) var(--test-copy--card-inset) var(--spacing--sm);
+	border-radius: var(--test-copy--card-band-radius) var(--test-copy--card-band-radius) 0 0;
+	background-color: var(--test-copy--card-band);
+	color: var(--text-color);
+	font-size: var(--font-size--sm);
 	font-weight: var(--font-weight--medium);
 	line-height: var(--line-height--md);
+}
+
+/* Sticks under the thread's header (its height comes from the thread note). */
+.sticky {
+	position: sticky;
+	top: var(--test-copy--note-height, 0);
+	z-index: 1;
 }
 </style>

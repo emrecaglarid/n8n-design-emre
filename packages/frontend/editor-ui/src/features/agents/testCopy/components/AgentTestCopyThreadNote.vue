@@ -63,13 +63,25 @@ function onScroll() {
 	if (!frame) frame = requestAnimationFrame(measure);
 }
 
+/** Held cards in the thread stick their header just under this one. */
+let resizeObserver: ResizeObserver | null = null;
+
 onMounted(() => {
 	scroller = scrollParent(intro.value);
+	if (intro.value && scroller && typeof ResizeObserver !== 'undefined') {
+		const target = scroller;
+		resizeObserver = new ResizeObserver(() => {
+			const height = intro.value?.offsetHeight ?? 0;
+			target.style.setProperty('--test-copy--note-height', `${height}px`);
+		});
+		resizeObserver.observe(intro.value);
+	}
 	scroller?.addEventListener('scroll', onScroll, { passive: true });
 	measure();
 });
 
 onBeforeUnmount(() => {
+	resizeObserver?.disconnect();
 	scroller?.removeEventListener('scroll', onScroll);
 	cancelAnimationFrame(frame);
 });

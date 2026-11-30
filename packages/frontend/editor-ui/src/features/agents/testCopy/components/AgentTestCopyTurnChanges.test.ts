@@ -1,5 +1,6 @@
 import type { AgentTestChange } from '@n8n/api-types';
 import { createTestingPinia } from '@pinia/testing';
+import { waitFor } from '@testing-library/vue';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -81,13 +82,14 @@ describe('AgentTestCopyTurnChanges', () => {
 
 		await userEvent.click(getByText('Would send an email to maja.k@mail.test'));
 
-		expect(queryByText('It ships Friday')).toBeNull();
+		// The closing row animates out, so it leaves the DOM a moment later.
+		await waitFor(() => expect(queryByText('It ships Friday')).toBeNull());
 		expect(getByText('To maja.k@mail.test')).toBeInTheDocument();
 
 		await userEvent.click(getByText('Would reply to Maja'));
 
 		expect(getByText('It ships Friday')).toBeInTheDocument();
-		expect(queryByText('To maja.k@mail.test')).toBeNull();
+		await waitFor(() => expect(queryByText('To maja.k@mail.test')).toBeNull());
 	});
 
 	it('does not list a held post that is the message itself', () => {

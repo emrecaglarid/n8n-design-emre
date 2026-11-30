@@ -110,34 +110,41 @@ const changeIds = computed(() => props.changes.map((change) => change.id).join('
 			>
 				<template #icon><AgentTestCopyAppIcon :app-key="change.appKey" :size="16" /></template>
 				<div :class="$style.preview">
-					<AgentTestCopyChangePreview :change="change" />
+					<AgentTestCopyChangePreview :change="change" hide-source-icon />
 				</div>
 			</AgentTestCopyHeldRow>
 		</div>
-		<div v-if="held.canApply.value" :class="$style.actions">
-			<N8nTooltip
-				:content="i18n.baseText('agents.testCopy.turnChanges.runTooltip')"
-				placement="bottom"
-			>
-				<N8nButton
-					variant="outline"
-					size="small"
-					icon="play"
-					:label="runLabel"
-					:loading="applying && changes.length === 1"
-					data-testid="agent-test-copy-apply"
-					data-attr="agent-test-copy-apply"
-					@click="onRun"
-				/>
-			</N8nTooltip>
-		</div>
-		<p
-			v-else-if="held.attempted.value"
-			:class="$style.noteText"
-			data-testid="agent-test-copy-turn-changes-note"
+		<!-- The footer band: a hairline sets it apart from the rows. -->
+		<div
+			v-if="held.canApply.value || held.attempted.value"
+			:class="$style.footer"
+			data-testid="agent-test-copy-held-footer"
 		>
-			{{ held.note.value }}
-		</p>
+			<div v-if="held.canApply.value" :class="$style.actions">
+				<N8nTooltip
+					:content="i18n.baseText('agents.testCopy.turnChanges.runTooltip')"
+					placement="bottom"
+				>
+					<N8nButton
+						variant="outline"
+						size="small"
+						icon="play"
+						:label="runLabel"
+						:loading="applying && changes.length === 1"
+						data-testid="agent-test-copy-apply"
+						data-attr="agent-test-copy-apply"
+						@click="onRun"
+					/>
+				</N8nTooltip>
+			</div>
+			<p
+				v-else-if="held.attempted.value"
+				:class="$style.noteText"
+				data-testid="agent-test-copy-turn-changes-note"
+			>
+				{{ held.note.value }}
+			</p>
+		</div>
 		<AgentTestCopyApplyModal
 			v-model:open="modalOpen"
 			:changes="changes"
@@ -174,15 +181,32 @@ const changeIds = computed(() => props.changes.map((change) => change.id).join('
 
 .noteText {
 	min-width: 0;
-	margin: var(--spacing--2xs) 0 0;
+	margin: 0;
 	color: var(--text-color--subtle);
 	font-size: var(--font-size--sm);
 	line-height: var(--line-height--md);
 	overflow-wrap: anywhere;
 }
 
+/*
+ * The footer band. In the card it is grey and runs to the inside of the
+ * border, down to the bottom edge; on its own it gets a hairline above it.
+ * The Run button sits at its left.
+ */
+.footer {
+	display: flex;
+	margin: var(--spacing--2xs) calc(var(--test-copy--card-inset, 0px) * -1)
+		calc(var(--test-copy--card-inset, 0px) * -1);
+	padding: var(--spacing--sm) var(--test-copy--card-inset, 0);
+	border-top: var(
+		--test-copy--footer-line,
+		var(--border-width) solid var(--border-color--light, var(--border-color))
+	);
+	border-radius: 0 0 var(--test-copy--card-band-radius, 0) var(--test-copy--card-band-radius, 0);
+	background-color: var(--test-copy--card-band, transparent);
+}
+
 .actions {
-	align-self: flex-start;
-	margin: var(--spacing--xs) 0 0;
+	display: flex;
 }
 </style>

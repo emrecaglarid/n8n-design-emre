@@ -7,7 +7,11 @@ import { useOptionalAgentTestCopyStore } from '../testCopy.store';
 import AgentTestCopySlackMessage from './AgentTestCopySlackMessage.vue';
 import AgentTestCopyTile from './AgentTestCopyTile.vue';
 
-const props = defineProps<{ change: AgentTestChange }>();
+const props = defineProps<{
+	change: AgentTestChange;
+	/** The row above already shows the app icon. */
+	hideSourceIcon?: boolean;
+}>();
 
 const i18n = useI18n();
 const store = useOptionalAgentTestCopyStore();
@@ -77,6 +81,7 @@ const otherBody = computed(() => {
 		:app-key="change.appKey"
 		:source="source"
 		:status="status"
+		:hide-source-icon="hideSourceIcon"
 		write
 		:data-test-copy-preview="change.id"
 		data-testid="agent-test-copy-change-preview"

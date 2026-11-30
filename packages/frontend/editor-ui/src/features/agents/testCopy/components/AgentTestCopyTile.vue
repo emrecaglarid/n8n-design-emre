@@ -23,6 +23,8 @@ withDefaults(
 		as?: 'div' | 'button';
 		/** Shows placeholder bars in place of the source line and the content. */
 		loading?: boolean;
+		/** Leaves out the icon of the source line, when the app shows next to the tile already. */
+		hideSourceIcon?: boolean;
 	}>(),
 	{
 		appKey: undefined,
@@ -31,6 +33,7 @@ withDefaults(
 		write: false,
 		as: 'div',
 		loading: false,
+		hideSourceIcon: false,
 	},
 );
 </script>
@@ -51,7 +54,7 @@ withDefaults(
 			</span>
 		</template>
 		<span v-else-if="source || status" :class="$style.sourceLine">
-			<span v-if="source" :class="$style.sourceIcon">
+			<span v-if="source && !hideSourceIcon" :class="$style.sourceIcon">
 				<AgentTestCopyAppIcon v-if="appKey" :app-key="appKey" :size="14" />
 				<N8nIcon v-else icon="message-circle" :size="14" />
 			</span>
