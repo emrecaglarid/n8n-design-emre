@@ -1,0 +1,65 @@
+{
+  "id": "a76b0504-64c0-45f0-b703-58b25a9d30b4",
+  "ok": true,
+  "result": {
+    "automation": {
+      "id": "635b9c05-4a81-4f6c-9b4e-1b4b60ff6bf3",
+      "name": "Beat pickup",
+      "prompt": "You are the beat pickup agent for the n8n AI Trust design process. Run: curl -fsS \"$(cat \"$HOME/.config/beat/queue-url\")\" to get JSON {count, beats:[{name,url,status,focus,branch,codespace,paper,refreshed,agents_ran,closed,retro_ran,needs_canvas,needs_passes,needs_retro}]}. For each beat with needs_canvas or needs_passes, invoke the `beat` skill in auto mode: `/beat auto <url>` (setup, canvas if needed, research, critic, propose, stamp Agents ran, DM Emre). For each beat with needs_retro (status closed, no Retro ran date), run `/beat retro <url>` unattended: reuse or create the worktree, read the finished rounds, write .beat/retro.md and the Retro toggle on the page, stamp the row Retro ran, DM Emre the top findings; never apply the proposed edits. Unattended rules: never ask Emre questions; Darwin questions follow the skill anti-spam rules exactly (one batched thread per beat, reply in the existing thread, max 2 top-level posts per day, never re-ask answered topics); never build, never commit or push, never put quotes from .beat/ into git. Finish with a five-line summary per beat: worktree path, passes run, holds/breaks/untested (or retro findings count), Darwin posts made or waiting, Paper page URL or reason skipped.",
+      "precheck": {
+        "command": "curl -fsS \"$(cat \"$HOME/.config/beat/queue-url\")\" | jq -e \".count > 0\" >/dev/null",
+        "timeoutSeconds": 60
+      },
+      "agentId": "claude",
+      "runContext": {
+        "kind": "workspace-run",
+        "projectId": "github:n8n-io/n8n",
+        "hostId": "local",
+        "projectHostSetupId": "3715236d-066b-44de-9922-89b3998402f9",
+        "repoId": "3715236d-066b-44de-9922-89b3998402f9",
+        "path": "/Users/emrecaglar/Documents/claude-code/n8n"
+      },
+      "sourceContext": {
+        "kind": "task-source",
+        "provider": "github",
+        "projectId": "github:n8n-io/n8n",
+        "hostId": "local",
+        "projectHostSetupId": "3715236d-066b-44de-9922-89b3998402f9",
+        "repoId": "3715236d-066b-44de-9922-89b3998402f9",
+        "providerIdentity": {
+          "provider": "github",
+          "owner": "n8n-io",
+          "repo": "n8n",
+          "host": "github.com"
+        },
+        "accountLabel": null
+      },
+      "projectId": "3715236d-066b-44de-9922-89b3998402f9",
+      "executionTargetType": "local",
+      "executionTargetId": "local",
+      "schedulerOwner": "local_host_service",
+      "workspaceMode": "existing",
+      "workspaceId": "3715236d-066b-44de-9922-89b3998402f9::/Users/emrecaglar/Documents/claude-code/n8n",
+      "baseBranch": null,
+      "reuseSession": false,
+      "timezone": "Europe/Helsinki",
+      "rrule": "*/10 8-20 * * 1-5",
+      "dtstart": 1789028167075,
+      "enabled": true,
+      "nextRunAt": 1791797400000,
+      "missedRunPolicy": "run_once_within_grace",
+      "missedRunGraceMinutes": 720,
+      "createdAt": 1788961775950,
+      "updatedAt": 1791796839580,
+      "lastRunAt": 1791796839580
+    },
+    "owner": {
+      "selector": {
+        "kind": "self"
+      }
+    }
+  },
+  "_meta": {
+    "runtimeId": "3807d1de-217f-49c9-8842-e0a8e85ba917"
+  }
+}
