@@ -425,16 +425,6 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(panels[0].attributes('data-testid')).toBe(testId);
 	});
 
-	it('forwards the evals generate request to the host', async () => {
-		const wrapper = await mountColumn({ activeMainTab: 'evals' });
-
-		// The shell owns no generation flow yet, so the request has to reach the
-		// host rather than being emitted into nothing.
-		wrapper.getComponent({ name: 'AgentEvalsSection' }).vm.$emit('generate');
-
-		expect(wrapper.emitted('generate-eval-cases')).toHaveLength(1);
-	});
-
 	it('forwards the auto-applied-default meta from AgentInfoPanel to the host', async () => {
 		const wrapper = await mountColumn();
 
@@ -466,17 +456,24 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.emitted('draft:config')).toHaveLength(1);
 	});
 
-	it('disables the evals CTA for a read-only agent', async () => {
-		const wrapper = await mountColumn({ activeMainTab: 'evals', canEditAgent: false });
+	it('shows only the twin panel in the Improvements tab', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'evals' });
 
-		expect(wrapper.getComponent({ name: 'AgentEvalsSection' }).props('disabled')).toBe(true);
+		expect(wrapper.findComponent({ name: 'AgentEvalsSection' }).exists()).toBe(false);
+		expect(wrapper.findComponent({ name: 'AgentTwinPanel' }).exists()).toBe(true);
 	});
 
-	// The eval routes are agent-scoped, so the section can't read anything unless
+	it('disables the twin panel for a read-only agent', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'evals', canEditAgent: false });
+
+		expect(wrapper.getComponent({ name: 'AgentTwinPanel' }).props('disabled')).toBe(true);
+	});
+
+	// The twin routes are agent-scoped, so the panel can't read anything unless
 	// it is told which agent to read.
-	it('gives the evals section the agent it should read', async () => {
+	it('gives the twin panel the agent it should read', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'evals' });
-		const section = wrapper.getComponent({ name: 'AgentEvalsSection' });
+		const section = wrapper.getComponent({ name: 'AgentTwinPanel' });
 
 		expect(section.props('projectId')).toBe('project-1');
 		expect(section.props('agentId')).toBe('agent-1');

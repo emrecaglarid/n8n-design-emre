@@ -3,6 +3,7 @@ import {
 	raceWithAbort,
 	throwIfAborted,
 	type Agent as RuntimeAgent,
+	type AgentMessage,
 	type GenerateResult,
 } from '@n8n/agents';
 import type {
@@ -84,6 +85,33 @@ interface AgentRunEvidence {
 	toolLedger: ToolLedger;
 	credentialHelpers: EvalMockedCredentialsHelper[];
 }
+
+/** Changes for one mocked run. The saved agent is never changed. */
+export interface EvalAgentRunOverrides {
+	/**
+	 * Real conversation before the run's message. The agent sees it as earlier
+	 * turns, so a recorded session can be replayed from any turn.
+	 */
+	history?: AgentMessage[];
+	/** Replaces the agent's instructions for this run. */
+	instructions?: string;
+	/**
+	 * Tool results from the recorded session, in call order. A tool call gets
+	 * the next recorded result for its tool name. A tool with no recorded
+	 * result left falls back to the generated mock.
+	 */
+	recordedToolResults?: EvalRecordedToolResult[];
+}
+
+export interface EvalRecordedToolResult {
+	tool: string;
+	output?: unknown;
+	error?: string;
+}
+
+// A recorded failure is played back as a server error, so the tool fails the
+// same way it did in the session.
+const RECORDED_FAILURE_STATUS = 503;
 
 interface AgentRunOutput {
 	result: GenerateResult;
@@ -196,6 +224,7 @@ export class EvalAgentExecutionService {
 		// per-tool hints keep the tool mocks coherent), but the message the agent
 		// receives is this input verbatim — how a fixed eval case is executed.
 		caseInput?: string,
+		overrides?: EvalAgentRunOverrides,
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		// Workflow-tool sub-executions carry a configureAdditionalData closure
 		// that doesn't survive queue serialization — refuse upfront so tool
@@ -210,7 +239,13 @@ export class EvalAgentExecutionService {
 			return this.errorResult('Agent eval execution requires the agents module to be active.');
 		}
 		const { projectId } = options;
-		const prepared = await Container.get(AgentEvaluationService).prepare(user, projectId, agentId);
+		const evaluation = Container.get(AgentEvaluationService);
+		const prepared =
+			overrides?.instructions !== undefined
+				? await evaluation.prepare(user, projectId, agentId, {
+						instructions: overrides.instructions,
+					})
+				: await evaluation.prepare(user, projectId, agentId);
 		if (prepared.error !== undefined) return this.errorResult(prepared.error);
 		const preparation = prepared.preparation;
 		const { config, tools: toolSummaries } = preparation;
@@ -268,6 +303,7 @@ export class EvalAgentExecutionService {
 			scenarioSignal,
 			mockHandler,
 			evidence,
+			overrides?.recordedToolResults,
 		);
 		return await this.executePreparedRuntime(
 			preparation,
@@ -275,6 +311,7 @@ export class EvalAgentExecutionService {
 			seed,
 			evidence,
 			options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+			overrides?.history,
 		);
 	}
 
@@ -284,7 +321,14 @@ export class EvalAgentExecutionService {
 		scenarioSignal: string | undefined,
 		mockHandler: EvalLlmMockHandler,
 		{ recorder, toolLedger, credentialHelpers }: AgentRunEvidence,
+		recordedToolResults: EvalRecordedToolResult[] = [],
 	): Promise<Parameters<AgentEvaluationPreparation['buildRuntime']>[0]> {
+		const recordedQueues = new Map<string, EvalRecordedToolResult[]>();
+		for (const result of recordedToolResults) {
+			const queue = recordedQueues.get(result.tool) ?? [];
+			queue.push(result);
+			recordedQueues.set(result.tool, queue);
+		}
 		const pendingMcpCalls = new Map<string, McpMockToolCall[]>();
 		const mcpCallIdentity = (serverName: string, toolName: string) =>
 			JSON.stringify([serverName, toolName]);
@@ -379,7 +423,7 @@ export class EvalAgentExecutionService {
 				credentialHelpers.push(helper);
 				additionalData.credentialsHelper = helper;
 				additionalData.evalLlmMockHandler = this.createRecordingMockHandler(
-					mockHandler,
+					replayRecordedResults(mockHandler, recordedQueues.get(toolContext.toolName)),
 					toolContext.toolName,
 					toolLedger,
 				);
@@ -393,6 +437,7 @@ export class EvalAgentExecutionService {
 		seed: InstanceAiEvalAgentScenarioSeed,
 		evidence: AgentRunEvidence,
 		timeoutMs: number,
+		history?: AgentMessage[],
 	): Promise<InstanceAiEvalAgentExecutionResult> {
 		const { config, skippedFeatures } = preparation;
 		const { recorder, toolLedger, credentialHelpers } = evidence;
@@ -419,7 +464,11 @@ export class EvalAgentExecutionService {
 		);
 		let output: AgentRunOutput;
 		try {
-			output = await this.generateWithAutoApprovals(agent, seed.openingMessage, {
+			const input: AgentMessage[] | string =
+				history && history.length > 0
+					? [...history, { role: 'user', content: [{ type: 'text', text: seed.openingMessage }] }]
+					: seed.openingMessage;
+			output = await this.generateWithAutoApprovals(agent, input, {
 				abortSignal: budgetSignal,
 				maxIterations,
 			});
@@ -466,7 +515,7 @@ export class EvalAgentExecutionService {
 
 	private async generateWithAutoApprovals(
 		agent: RuntimeAgent,
-		openingMessage: string,
+		input: AgentMessage[] | string,
 		options: { abortSignal: AbortSignal; maxIterations: number },
 	): Promise<AgentRunOutput> {
 		const autoApprovedToolNames = new Set<string>();
@@ -477,7 +526,7 @@ export class EvalAgentExecutionService {
 			}
 		};
 		let result = await raceWithAbort(
-			async () => await agent.generate(openingMessage, options),
+			async () => await agent.generate(input, options),
 			options.abortSignal,
 		);
 		collectToolCalls(result);
@@ -683,4 +732,31 @@ function salvagedToolKind(
 	if (nodeType.startsWith('mcp:')) return 'mcp';
 	if (nodeType === 'web-search:fallback') return 'other';
 	return 'node';
+}
+
+/**
+ * Plays back recorded tool results before the generated mock. Each call takes
+ * the next recorded result, so a tool called twice gets both results in order.
+ */
+function replayRecordedResults(
+	mockHandler: EvalLlmMockHandler,
+	queue: EvalRecordedToolResult[] | undefined,
+): EvalLlmMockHandler {
+	if (!queue || queue.length === 0) return mockHandler;
+	return async (requestOptions, node) => {
+		const recorded = queue.shift();
+		if (!recorded) return await mockHandler(requestOptions, node);
+		if (recorded.error !== undefined) {
+			return {
+				statusCode: RECORDED_FAILURE_STATUS,
+				headers: { 'content-type': 'application/json' },
+				body: { error: recorded.error },
+			};
+		}
+		return {
+			statusCode: 200,
+			headers: { 'content-type': 'application/json' },
+			body: recorded.output ?? {},
+		};
+	};
 }

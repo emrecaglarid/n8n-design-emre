@@ -8,6 +8,8 @@ import {
 	GenerateDraftCasesOptionsDto,
 	PaginationDto,
 	PreviewRunOptionsDto,
+	TwinReplayOptionsDto,
+	AgentTwinDismissDto,
 	RerunResultOptionsDto,
 	UpdateAgentEvalDatasetDto,
 	createAgentEvalDatasetSchema,
@@ -23,6 +25,9 @@ import {
 	type CreateDraftDatasetResult,
 	type GenerateDraftCasesResult,
 	type PreviewRunResult,
+	type TwinReplayResult,
+	type AgentTwinReport,
+	type AgentTwinReportResponse,
 } from '@n8n/api-types';
 import type { AuthenticatedRequest } from '@n8n/db';
 import {
@@ -43,6 +48,8 @@ import { CollaborationService } from '@/collaboration/collaboration.service';
 import { AgentEvalRatingService } from './agent-eval-rating.service';
 import { AgentEvalService } from './agent-eval.service';
 import { AgentEvalsFlagGate } from './agent-evals-flag-gate';
+import { AgentTwinCheckService } from './agent-twin-check.service';
+import { AgentTwinReplayService } from './agent-twin-replay.service';
 
 type AgentParam = { projectId: string; agentId: string };
 type DatasetParam = AgentParam & { datasetId: string };
@@ -72,6 +79,8 @@ export class AgentEvalsController {
 		private readonly ratingService: AgentEvalRatingService,
 		private readonly flagGate: AgentEvalsFlagGate,
 		private readonly collaborationService: CollaborationService,
+		private readonly twinReplayService: AgentTwinReplayService,
+		private readonly twinCheckService: AgentTwinCheckService,
 	) {}
 
 	// ---- datasets ----
@@ -185,6 +194,74 @@ export class AgentEvalsController {
 		await this.flagGate.assertEnabled(req.user);
 		const { agentId, projectId } = req.params;
 		return await this.service.previewRun(req.user, agentId, projectId, payload);
+	}
+
+	// Agent twin PoC: replays one turn of a real session with the agent as saved
+	// and with the twin's instructions. Runs the agent, so it needs `agent:update`
+	// like `previewRun`. Nothing is saved.
+	@Post('/:agentId/evals/twin/replay')
+	@ProjectScope('agent:update')
+	async replayTwinTurn(
+		req: AuthenticatedRequest<AgentParam>,
+		_res: unknown,
+		@Body payload: TwinReplayOptionsDto,
+	): Promise<TwinReplayResult> {
+		await this.flagGate.assertEnabled(req.user);
+		const { agentId, projectId } = req.params;
+		return await this.twinReplayService.replayTurn(req.user, agentId, projectId, payload);
+	}
+
+	// Agent twin PoC: the latest twin report for this agent, or null.
+	@Get('/:agentId/evals/twin/report')
+	@ProjectScope('agent:read')
+	async getTwinReport(req: AuthenticatedRequest<AgentParam>): Promise<AgentTwinReportResponse> {
+		await this.flagGate.assertEnabled(req.user);
+		const { agentId } = req.params;
+		return {
+			report: this.twinCheckService.getReport(agentId),
+			checking: this.twinCheckService.isChecking(agentId),
+		};
+	}
+
+	// Agent twin PoC: stands in for the weekly run. Runs the agent, so it needs
+	// `agent:update` like `previewRun`. Slow: one to three minutes.
+	@Post('/:agentId/evals/twin/check')
+	@ProjectScope('agent:update')
+	async checkTwin(req: AuthenticatedRequest<AgentParam>): Promise<AgentTwinReport> {
+		await this.flagGate.assertEnabled(req.user);
+		const { agentId, projectId } = req.params;
+		return await this.twinCheckService.check(req.user, agentId, projectId);
+	}
+
+	// Writes the twin's instructions into the draft. Honours the collaboration
+	// write lock like `putConfig`.
+	@Post('/:agentId/evals/twin/accept')
+	@ProjectScope('agent:update')
+	async acceptTwin(req: AuthenticatedRequest<AgentParam>): Promise<AgentTwinReportResponse> {
+		await this.flagGate.assertEnabled(req.user);
+		const { agentId, projectId } = req.params;
+		const pushRef = req.headers?.['push-ref'];
+		await this.collaborationService.validateAgentWriteLock(
+			req.user.id,
+			pushRef,
+			projectId,
+			agentId,
+			'update',
+		);
+		return {
+			report: await this.twinCheckService.accept(req.user, agentId, projectId, pushRef),
+		};
+	}
+
+	@Post('/:agentId/evals/twin/dismiss')
+	@ProjectScope('agent:update')
+	async dismissTwin(
+		req: AuthenticatedRequest<AgentParam>,
+		_res: unknown,
+		@Body payload: AgentTwinDismissDto,
+	): Promise<AgentTwinReportResponse> {
+		await this.flagGate.assertEnabled(req.user);
+		return { report: this.twinCheckService.dismiss(req.params.agentId, payload.reason) };
 	}
 
 	// Rewrites the agent's instructions from the suggestion on a preview run's

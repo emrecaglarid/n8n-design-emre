@@ -43,10 +43,10 @@ describe('useAgentBuilderMainTabs', () => {
 			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings']);
 		});
 
-		it('appends the evals tab after settings when the flag is on', () => {
+		it('places the evals tab right before settings when the flag is on', () => {
 			evalsFlag.value = true;
 
-			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings', 'evals']);
+			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'evals', 'settings']);
 		});
 
 		it('reacts to the flag resolving after the first frame', async () => {

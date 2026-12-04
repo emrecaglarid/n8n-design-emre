@@ -32,7 +32,7 @@ import AgentMemoryPanel from './AgentMemoryPanel.vue';
 import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
-import AgentEvalsSection from './AgentEvalsSection.vue';
+import AgentTwinPanel from './AgentTwinPanel.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
 
@@ -447,14 +447,12 @@ defineExpose({ onSetupTaskAction });
 					v-else-if="activeMainTab === 'evals'"
 					data-testid="agent-evals-tab-content"
 				>
-					<AgentEvalsSection
+					<AgentTwinPanel
 						:project-id="projectId"
 						:agent-id="agentId"
+						:agent-name="localConfig?.name || agent?.name || ''"
 						:agent-unsaved="agentUnsaved"
 						:disabled="childrenDisabled"
-						:can-run="canExecuteAgent"
-						:generating="generatingEvalCases"
-						@generate="emit('generate-eval-cases')"
 					/>
 				</AgentBuilderTabPanel>
 			</div>

@@ -416,3 +416,128 @@ export type ApplyPreviewSuggestionResult = {
 	/** The same case, run again against the rewritten instructions. */
 	preview: PreviewRunResult;
 };
+
+// Agent twin replay (PoC): replays one turn of a real session up to turn k.
+// The original agent and a twin with changed instructions each write that turn
+// again, with the real history before it and mocked tools.
+const MAX_TWIN_REPLAY_RUNS = 3;
+const twinReplayOptionsShape = {
+	threadId: z.string().min(1),
+	/** Zero-based index of the user turn to replay. */
+	turn: z.number().int().min(0),
+	/** Instructions for the twin. The saved agent is not changed. */
+	twinInstructions: z.string().min(1),
+	/** Runs for each version. Model replies vary, so one run proves little. */
+	runs: z.number().int().min(1).max(MAX_TWIN_REPLAY_RUNS).optional(),
+};
+export const twinReplayOptionsSchema = z.object(twinReplayOptionsShape);
+export type TwinReplayOptions = z.infer<typeof twinReplayOptionsSchema>;
+export class TwinReplayOptionsDto extends Z.class(twinReplayOptionsShape) {}
+
+export interface TwinReplayToolCall {
+	tool: string;
+	input: unknown;
+	output?: unknown;
+	error?: string;
+}
+
+export interface TwinReplayRun {
+	success: boolean;
+	errors: string[];
+	finalText: string;
+	toolCalls: TwinReplayToolCall[];
+}
+
+export interface TwinReplayResult {
+	threadId: string;
+	turn: number;
+	/** User turns in the session, so a caller can pick another turn. */
+	turnCount: number;
+	/** The user message at the replayed turn. */
+	input: string;
+	/** What the agent did at this turn in the real session. */
+	recorded: { finalText: string; toolCalls: TwinReplayToolCall[] };
+	/** Fresh runs of the agent as saved. */
+	original: TwinReplayRun[];
+	/** Fresh runs with the twin's instructions. */
+	twin: TwinReplayRun[];
+}
+
+// Agent twin check (PoC). Finds one repeated failure in recent sessions, makes
+// a twin with changed instructions, replays the failing turns and some healthy
+// ones, and keeps the result as the agent's latest report.
+export type AgentTwinReportStatus = 'better' | 'nothing';
+export type AgentTwinReportState = 'open' | 'accepted' | 'dismissed';
+export type AgentTwinDismissReason = 'not_now' | 'not_a_problem';
+
+export interface AgentTwinReportRow {
+	threadId: string;
+	sessionTitle: string;
+	/** Zero-based user turn that was replayed. */
+	turn: number;
+	/** `flagged`: the turn went wrong. `healthy`: a control that must not get worse. */
+	kind: 'flagged' | 'healthy';
+	input: string;
+	/** What the agent replied in the real session. */
+	recordedReply: string;
+	/** A fresh reply from the agent as saved. */
+	originalReply: string;
+	/** The twin's reply. */
+	twinReply: string;
+	/** Flagged rows: the twin's reply follows the rule. */
+	fixed?: boolean;
+	/** Healthy rows: the twin's reply is worse than the original's. */
+	worse?: boolean;
+	/** The judge's reason for `fixed` or `worse`. */
+	reasoning: string | null;
+	/** Earlier messages of the session, text only, oldest first. Capped. */
+	history: AgentTwinHistoryMessage[];
+	/** Tool results recorded at this turn. Both versions got the same results. */
+	toolCalls: TwinReplayToolCall[];
+	/** Tools the twin called at this turn. */
+	twinToolCalls: TwinReplayToolCall[];
+}
+
+export interface AgentTwinHistoryMessage {
+	role: 'user' | 'assistant';
+	text: string;
+}
+
+export interface AgentTwinReport {
+	agentId: string;
+	createdAt: string;
+	status: AgentTwinReportStatus;
+	state: AgentTwinReportState;
+	dismissReason?: AgentTwinDismissReason;
+	/** Sessions read for this check. */
+	checkedConversations: number;
+	/** Why nothing is shown, when `status` is `nothing`. */
+	nothingReason?: 'not_enough_conversations' | 'no_repeated_failure' | 'twin_not_better';
+	/** Card title, for example "Your agent can handle failed order lookups better". */
+	title: string | null;
+	/** One sentence on what changes. */
+	summary: string | null;
+	/** What a good reply does at the flagged turns. */
+	rule: string | null;
+	/** The instruction the twin adds. */
+	suggestion: string | null;
+	currentInstructions: string | null;
+	twinInstructions: string | null;
+	flaggedCount: number;
+	fixedCount: number;
+	healthyCount: number;
+	healthyLosses: number;
+	rows: AgentTwinReportRow[];
+}
+
+export interface AgentTwinReportResponse {
+	report: AgentTwinReport | null;
+	/** A check runs now for this agent, in the background. */
+	checking?: boolean;
+}
+
+const agentTwinDismissShape = {
+	reason: z.enum(['not_now', 'not_a_problem']),
+};
+export const agentTwinDismissSchema = z.object(agentTwinDismissShape);
+export class AgentTwinDismissDto extends Z.class(agentTwinDismissShape) {}

@@ -10,6 +10,8 @@ import type {
 	AgentEvalRunList,
 	AgentEvalRunRecord,
 	AgentEvalRunSummary,
+	AgentTwinDismissReason,
+	AgentTwinReportResponse,
 	CreateAgentEvalRatingPayload,
 	CreateDraftDatasetOptions,
 	CreateDraftDatasetResult,
@@ -319,5 +321,49 @@ export const cancelRun = async (
 		context,
 		'POST',
 		`${evalsPath(projectId, agentId)}/runs/${runId}/cancel`,
+	);
+};
+
+// The twin: checks run in the background after new conversations. It reports
+// a better version only when it fixes what went wrong.
+const twinPath = (projectId: string, agentId: string) => `${evalsPath(projectId, agentId)}/twin`;
+
+// `{ report: null }` until the first check has run.
+export const getTwinReport = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+) => {
+	return await makeRestApiRequest<AgentTwinReportResponse>(
+		context,
+		'GET',
+		`${twinPath(projectId, agentId)}/report`,
+	);
+};
+
+// Writes the twin's instructions into the agent's draft.
+export const acceptTwinReport = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+) => {
+	return await makeRestApiRequest<AgentTwinReportResponse>(
+		context,
+		'POST',
+		`${twinPath(projectId, agentId)}/accept`,
+	);
+};
+
+export const dismissTwinReport = async (
+	context: IRestApiContext,
+	projectId: string,
+	agentId: string,
+	reason: AgentTwinDismissReason,
+) => {
+	return await makeRestApiRequest<AgentTwinReportResponse>(
+		context,
+		'POST',
+		`${twinPath(projectId, agentId)}/dismiss`,
+		{ reason },
 	);
 };

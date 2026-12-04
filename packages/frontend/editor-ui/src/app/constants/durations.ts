@@ -42,6 +42,9 @@ export const AGENT_EVAL_RUN_POLL_TIMEOUT = 10 * TIME.MINUTE;
 /** One failed poll is a blip worth retrying; a sustained run of them means we've lost the run. */
 export const AGENT_EVAL_RUN_POLL_MAX_ERRORS = 3;
 
+/** The twin checks in the background, so the builder reads its report on this beat. */
+export const AGENT_TWIN_REPORT_POLL_INTERVAL = 15 * TIME.SECOND;
+
 export const LOADING_ANIMATION_MIN_DURATION = 1000;
 
 export const AGENT_EXTERNAL_UPDATE_NOTICE_DURATION = 5 * TIME.MINUTE;

@@ -19,6 +19,7 @@ import { AgentRepository } from '../repositories/agent.repository';
 import { createAgentCredentialProvider } from '../utils/agent-credential-provider';
 import type {
 	AgentRuntimeInstrumentation,
+	AgentEvaluationOverrides,
 	AgentEvaluationPreparationResult,
 	AgentEvaluationSkippedFeature,
 } from './agent-evaluation.contracts';
@@ -61,6 +62,7 @@ export class AgentEvaluationService {
 		user: User,
 		projectId: string,
 		agentId: string,
+		overrides?: AgentEvaluationOverrides,
 	): Promise<AgentEvaluationPreparationResult> {
 		const error = await this.accessError(user, projectId, agentId);
 		if (error) return { error };
@@ -69,9 +71,10 @@ export class AgentEvaluationService {
 		if (!saved.schema) return { error: `Agent ${agentId} has no JSON config to run.` };
 
 		const refs = await this.skillRefs.refsForDraft(saved, {});
-		const { config, skippedFeatures } = pruneConfigForEval(
-			toAgentDocument(structuredClone(saved.schema), refs),
-		);
+		const schema = structuredClone(saved.schema);
+		// The override applies to this detached copy only, never to the saved agent.
+		if (overrides?.instructions !== undefined) schema.instructions = overrides.instructions;
+		const { config, skippedFeatures } = pruneConfigForEval(toAgentDocument(schema, refs));
 		const pruned = fromAgentDocument(config);
 		if ((saved.integrations ?? []).length > 0) {
 			skippedFeatures.push({

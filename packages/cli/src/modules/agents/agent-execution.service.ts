@@ -11,7 +11,8 @@ import type {
 import { Logger } from '@n8n/backend-common';
 import type { StorageLocation } from '@n8n/blob-storage';
 import { TransactionRunner, type OperationContext } from '@n8n/db';
-import { Service } from '@n8n/di';
+import { EventService } from '@n8n/backend-services';
+import { Container, Service } from '@n8n/di';
 import { isRecord } from '@n8n/utils/is-record';
 import chunk from 'lodash/chunk';
 import groupBy from 'lodash/groupBy';
@@ -656,6 +657,15 @@ export class AgentExecutionService {
 		await this.updateThreadAfterExecution(params, executionId);
 
 		this.trackFinishedTurn(params, status);
+		if (status === 'success' || status === 'error') {
+			// Resolved here, not injected: listeners such as the agent twin are optional.
+			Container.get(EventService).emit('agent-turn-recorded', {
+				agentId,
+				projectId: params.projectId,
+				threadId,
+				...(params.telemetry?.userId ? { userId: params.telemetry.userId } : {}),
+			});
+		}
 		this.logger.debug('Recorded agent execution', {
 			executionId,
 			threadId,

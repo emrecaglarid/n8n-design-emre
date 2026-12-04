@@ -122,6 +122,12 @@ const baseAgent = {
 } as unknown as AgentResource;
 
 const globalStubs = {
+	AgentTwinPill: {
+		name: 'AgentTwinPill',
+		template: '<div data-testid="stub-twin-pill" />',
+		props: ['projectId', 'agentId', 'agentUnsaved'],
+		emits: ['open'],
+	},
 	AgentPublishButton: {
 		name: 'AgentPublishButton',
 		template: '<div data-testid="stub-publish" />',

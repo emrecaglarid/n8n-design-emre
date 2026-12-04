@@ -138,6 +138,34 @@ describe('rewriteAgentInstructions', () => {
 		await expect(rewriteAgentInstructions(deps, subject, ctx)).resolves.toBe(rewritten);
 	});
 
+	describe('with replaceConflicts', () => {
+		const current =
+			'You help customers with orders. Be short and friendly. Returns are free within 30 days. If the order lookup fails, tell the customer to try again later and say nothing else.';
+		const conflictSubject = {
+			currentInstructions: current,
+			suggestions: [
+				{ suggestion: 'If the order lookup fails, offer to contact support.', rule: null },
+			],
+			replaceConflicts: true,
+		};
+		const replaced =
+			'You help customers with orders. Be short and friendly. Returns are free within 30 days. If the order lookup fails, offer to contact support.';
+
+		it('accepts an answer that replaced the contradicting direction', async () => {
+			generateMock.mockResolvedValue(answer(replaced));
+
+			await expect(rewriteAgentInstructions(deps, conflictSubject, ctx)).resolves.toBe(replaced);
+		});
+
+		it('rejects the same answer without the option', async () => {
+			generateMock.mockResolvedValue(answer(replaced));
+
+			await expect(
+				rewriteAgentInstructions(deps, { ...conflictSubject, replaceConflicts: false }, ctx),
+			).rejects.toThrow(OperationalError);
+		});
+	});
+
 	it('rejects an answer that is far longer than the old text', async () => {
 		generateMock.mockResolvedValue(answer('x'.repeat(20_000)));
 

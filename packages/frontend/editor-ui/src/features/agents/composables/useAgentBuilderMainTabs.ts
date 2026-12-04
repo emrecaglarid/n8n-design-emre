@@ -81,12 +81,9 @@ export function useAgentBuilderMainTabs({
 			value: 'knowledge',
 		},
 		{ label: i18n.baseText('agents.builder.header.tab.executions'), value: 'sessions' },
-		{
-			label: i18n.baseText('agents.builder.header.tab.settings' as BaseTextKey),
-			value: 'settings',
-		},
-		// Absent rather than disabled while the flag is off — a disabled tab
-		// advertises a surface the user has no way to reach.
+		// The Improvements tab sits right before Settings. It is absent rather than
+		// disabled while the flag is off — a disabled tab advertises a surface the
+		// user has no way to reach.
 		...(isEvalsEnabled.value
 			? [
 					{
@@ -95,6 +92,10 @@ export function useAgentBuilderMainTabs({
 					},
 				]
 			: []),
+		{
+			label: i18n.baseText('agents.builder.header.tab.settings' as BaseTextKey),
+			value: 'settings',
+		},
 	]);
 
 	const executionsDescription = computed(() =>

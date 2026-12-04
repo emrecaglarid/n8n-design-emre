@@ -26,6 +26,7 @@ import { useI18n } from '@n8n/i18n';
 import { PROJECT_AGENTS } from '@/features/agents/constants';
 
 import AgentPublishButton from './AgentPublishButton.vue';
+import AgentTwinPill from './AgentTwinPill.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import type { SetupTask, SetupTaskId } from './AgentSetupTasks/agentSetupTasks.registry';
 import { useCreateAgent } from '../composables/useCreateAgent';
@@ -60,6 +61,7 @@ const emit = defineEmits<{
 	'switch-agent': [agentId: string];
 	'open-publish-timeline': [];
 	'setup-task-action': [task: SetupTask<SetupTaskId>];
+	'open-quality': [];
 }>();
 
 const i18n = useI18n();
@@ -275,8 +277,15 @@ function onMenuSelect(id: string) {
 			>
 				{{ i18n.baseText('workflows.item.archived') }}
 			</N8nBadge>
+			<AgentTwinPill
+				v-if="!agent?.isArchived"
+				:project-id="projectId"
+				:agent-id="agentId"
+				:agent-unsaved="isUnsaved"
+				@open="emit('open-quality')"
+			/>
 			<AgentPublishButton
-				v-else
+				v-if="!agent?.isArchived"
 				ref="publishButton"
 				:agent="agent"
 				:project-id="projectId"

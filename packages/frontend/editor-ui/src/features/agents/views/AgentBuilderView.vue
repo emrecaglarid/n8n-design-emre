@@ -3460,6 +3460,7 @@ useKeybindings({
 			@reverted="onReverted"
 			@switch-agent="onSwitchAgent"
 			@setup-task-action="onSetupTaskAction"
+			@open-quality="activeMainTab = 'evals'"
 		/>
 		<AgentCollaborationBanner v-if="!isArtifactMode" />
 		<div

@@ -19,6 +19,8 @@ const MAX_LENGTH_RATIO = 2;
 const MIN_LENGTH_CEILING = 8_000;
 /** Share of the old words that must survive. A same-length rewrite can still drop directions. */
 const MIN_WORD_RETENTION = 0.85;
+/** With `replaceConflicts`, one contradicting direction may go, so more words can drop. */
+const MIN_WORD_RETENTION_WITH_REPLACE = 0.6;
 /** Share of each suggestion's distinctive words that must show up. Paraphrasing is allowed. */
 const MIN_SUGGESTION_COVERAGE = 0.4;
 const MIN_DISTINCTIVE_WORD_LENGTH = 4;
@@ -32,6 +34,11 @@ const REWRITE_SYSTEM_PROMPT = [
 	'Keep all other text of the current instructions exactly as it is. Do not shorten, summarise or reorder it. Do not add comments or explanations.',
 ].join('\n');
 
+// The agent twin replaces a direction that causes the failure, so the new
+// instructions never hold two directions that contradict each other.
+const REPLACE_CONFLICTS_NOTE =
+	'If a current instruction contradicts a new instruction, remove the current one and put the new one in its place. This is the only text you may remove.';
+
 const STRICT_RETRY_NOTE =
 	'Your last answer was not valid. Return ONLY a JSON object with the key "instructions". Its value must be the complete current instructions, unchanged, with the new instructions added.';
 
@@ -44,6 +51,8 @@ type RewriteDependencies = {
 type RewriteSubject = {
 	currentInstructions: string;
 	suggestions: Array<{ suggestion: string; rule: string | null }>;
+	/** Let the rewrite replace a current direction that contradicts a new one. */
+	replaceConflicts?: boolean;
 };
 
 function buildUserPrompt({ currentInstructions, suggestions }: RewriteSubject): string {
@@ -88,7 +97,10 @@ function coversSuggestion(candidateWords: Set<string>, suggestion: string): bool
 }
 
 /** Returns the rewrite when it is safe to save, or `null` when it is not. */
-function validateRewrite(candidate: string, { currentInstructions, suggestions }: RewriteSubject) {
+function validateRewrite(
+	candidate: string,
+	{ currentInstructions, suggestions, replaceConflicts }: RewriteSubject,
+) {
 	if (candidate.trim().length === 0) return null;
 	// A rewrite that changed nothing did not apply any suggestion.
 	if (
@@ -99,7 +111,8 @@ function validateRewrite(candidate: string, { currentInstructions, suggestions }
 	if (candidate.length < currentInstructions.length * MIN_LENGTH_RATIO) return null;
 	const maxLength = Math.max(currentInstructions.length * MAX_LENGTH_RATIO, MIN_LENGTH_CEILING);
 	if (candidate.length > maxLength) return null;
-	if (wordRetention(currentInstructions, candidate) < MIN_WORD_RETENTION) return null;
+	const minRetention = replaceConflicts ? MIN_WORD_RETENTION_WITH_REPLACE : MIN_WORD_RETENTION;
+	if (wordRetention(currentInstructions, candidate) < minRetention) return null;
 	const candidateWords = new Set(wordsOf(candidate));
 	if (!suggestions.every(({ suggestion }) => coversSuggestion(candidateWords, suggestion))) {
 		return null;
@@ -143,7 +156,11 @@ export async function rewriteAgentInstructions(
 	const { Agent } = await import('@n8n/agents');
 	const agent = new Agent('agent-eval-instructions-rewrite')
 		.model(modelConfig)
-		.instructions(REWRITE_SYSTEM_PROMPT)
+		.instructions(
+			subject.replaceConflicts
+				? `${REWRITE_SYSTEM_PROMPT}\n${REPLACE_CONFLICTS_NOTE}`
+				: REWRITE_SYSTEM_PROMPT,
+		)
 		.structuredOutput(rewriteSchema);
 
 	const userPrompt = buildUserPrompt(subject);

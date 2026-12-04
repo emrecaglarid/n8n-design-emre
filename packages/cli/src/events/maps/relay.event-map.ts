@@ -1411,6 +1411,15 @@ export type RelayEventMap = ModuleEventMap & {
 		projectId: string;
 	};
 
+	/** A turn of an agent session finished and its messages are saved. */
+	'agent-turn-recorded': {
+		agentId: string;
+		projectId: string;
+		threadId: string;
+		/** The n8n user who sent the turn, when there is one. */
+		userId?: string;
+	};
+
 	'agent-archived': {
 		user: UserLike;
 		agentId: string;

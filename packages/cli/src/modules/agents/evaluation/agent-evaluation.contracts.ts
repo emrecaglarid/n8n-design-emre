@@ -26,6 +26,11 @@ export interface AgentEvaluationPreparation {
 	): Promise<Agent>;
 }
 
+/** Changes for one eval run. They apply to a detached copy of the agent. */
+export interface AgentEvaluationOverrides {
+	instructions?: string;
+}
+
 export type AgentEvaluationPreparationResult =
 	| { preparation: AgentEvaluationPreparation; error?: never }
 	| { error: string; preparation?: never };

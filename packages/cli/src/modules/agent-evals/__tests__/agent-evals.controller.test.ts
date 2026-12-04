@@ -16,6 +16,8 @@ import type { CollaborationService } from '@/collaboration/collaboration.service
 import type { AgentEvalRatingService } from '../agent-eval-rating.service';
 import type { AgentEvalService } from '../agent-eval.service';
 import type { AgentEvalsFlagGate } from '../agent-evals-flag-gate';
+import type { AgentTwinCheckService } from '../agent-twin-check.service';
+import type { AgentTwinReplayService } from '../agent-twin-replay.service';
 import { AgentEvalsController } from '../agent-evals.controller';
 
 vi.mock('../agent-eval.service', () => ({ AgentEvalService: class AgentEvalService {} }));
@@ -62,7 +64,14 @@ describe('AgentEvalsController', () => {
 		flagGate = mock<AgentEvalsFlagGate>();
 		flagGate.assertEnabled.mockResolvedValue(undefined);
 		collaborationService = mock<CollaborationService>();
-		controller = new AgentEvalsController(service, ratingService, flagGate, collaborationService);
+		controller = new AgentEvalsController(
+			service,
+			ratingService,
+			flagGate,
+			collaborationService,
+			mock<AgentTwinReplayService>(),
+			mock<AgentTwinCheckService>(),
+		);
 	});
 
 	/**
@@ -109,6 +118,11 @@ describe('AgentEvalsController', () => {
 			acceptResult: 'agent:update',
 			generateDraftCases: 'agent:update',
 			previewRun: 'agent:update',
+			replayTwinTurn: 'agent:update',
+			getTwinReport: 'agent:read',
+			checkTwin: 'agent:update',
+			acceptTwin: 'agent:update',
+			dismissTwin: 'agent:update',
 			rateResult: 'agent:update',
 			cancelRun: 'agent:update',
 			startRun: 'agent:execute',

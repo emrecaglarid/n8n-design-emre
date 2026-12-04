@@ -19,5 +19,9 @@ export class AgentEvalsModule implements ModuleInterface {
 		// The runner can't resume runs interrupted by a restart — sweep any left
 		// over from a previous process so they don't poll as `running` forever.
 		await runner.cleanupInterruptedRuns();
+
+		// Agent twin PoC: checks start after new conversations.
+		const { AgentTwinScheduler } = await import('./agent-twin-scheduler.js');
+		Container.get(AgentTwinScheduler).start();
 	}
 }

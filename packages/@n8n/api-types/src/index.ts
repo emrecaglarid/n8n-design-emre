@@ -938,6 +938,10 @@ export {
 	applyPreviewSuggestionSchema,
 	applyAgentEvalSuggestionsSchema,
 	MAX_APPLY_SUGGESTIONS,
+	twinReplayOptionsSchema,
+	TwinReplayOptionsDto,
+	agentTwinDismissSchema,
+	AgentTwinDismissDto,
 } from './schemas/agent-evals.schema';
 export type {
 	AgentEvalColumnMapping,
@@ -972,6 +976,17 @@ export type {
 	ApplyAgentEvalSuggestionsResult,
 	ApplyPreviewSuggestionOptions,
 	ApplyPreviewSuggestionResult,
+	TwinReplayOptions,
+	TwinReplayToolCall,
+	TwinReplayRun,
+	TwinReplayResult,
+	AgentTwinReportStatus,
+	AgentTwinReportState,
+	AgentTwinDismissReason,
+	AgentTwinReportRow,
+	AgentTwinHistoryMessage,
+	AgentTwinReport,
+	AgentTwinReportResponse,
 } from './schemas/agent-evals.schema';
 
 export {
