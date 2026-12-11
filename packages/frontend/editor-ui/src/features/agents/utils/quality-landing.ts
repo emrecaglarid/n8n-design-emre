@@ -6,7 +6,8 @@ import type { ModelAggregate } from '@n8n/api-types';
 
 export type LandingMetricId = 'goals' | 'cost' | 'time';
 export type LandingTone = 'better' | 'worse' | 'same';
-export type LandingPanelState = 'suggestion' | 'need' | 'good';
+/** What the Improve tab shows under now: a suggestion, a check that runs, or a short note. */
+export type ImproveSlotState = 'suggestion' | 'checking' | 'few' | 'none';
 
 /** A change in words, before i18n: a percent up or down, or a count of goals. */
 export type LandingDelta =
@@ -63,16 +64,16 @@ export function formatChatCost(usd: number): string {
 }
 
 /**
- * The state of the right panel. A fixture (`?quality=`) wins, for screenshots and reviews. Without
- * one: a waiting change first, then the "all good" state.
+ * What the Improve tab shows under now. A fixture (`?quality=`) wins, for screenshots and reviews.
+ * Without one: the suggestion when there is one, else the note that no model did better.
  */
-export function landingPanelState(
+export function improveSlotState(
 	fixture: string | undefined,
 	hasSuggestion: boolean,
-): LandingPanelState {
-	if (fixture === 'need' || fixture === 'good') return fixture;
-	if (fixture === 'suggestion' && hasSuggestion) return 'suggestion';
-	return hasSuggestion ? 'suggestion' : 'good';
+): ImproveSlotState {
+	if (fixture === 'checking') return 'checking';
+	if (fixture === 'few-examples') return 'few';
+	return hasSuggestion ? 'suggestion' : 'none';
 }
 
 export type RelativeDay =

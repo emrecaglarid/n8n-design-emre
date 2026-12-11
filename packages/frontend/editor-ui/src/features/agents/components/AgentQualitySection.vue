@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /**
- * The agent's Improve tab: the models as rows with the metrics as columns. At launch and now come
- * first, then the suggestions on a light tint (our suggestion, and the models you tried). The selected
- * suggestion grows a second line that sums up the switch, with Apply to draft. A model opens its own
- * page in the tab, from the `change` query. `?wins=none` drops the emphasis on the best value of each
- * metric among the suggestions.
+ * The agent's Improve tab, as separate cards of model rows with the metrics as columns: at launch
+ * and now; our suggestion under it (or a note); then the models you test. The selected row grows a
+ * second line that sums up the switch, with Apply to draft. A model opens its own page in the tab,
+ * from the `change` query. `?wins=none` drops the emphasis on the best value of each metric among
+ * the suggestion and the models you test.
  * A saved comparison opens from the `comparison` query; `from` says where the builder came from.
  *
  * GYM FAKE: every number comes from `utils/qualitySample.ts`, the same on any instance. A model you
- * try replays the examples in a run tile on a timer, then fills its row. `?quality=need|good` and
- * `?suggestions=none` pick the other states of the tab, for reviews and screenshots.
+ * try replays the examples in a run tile on a timer, then fills its row; the first replay of
+ * `SAMPLE_FAILING_MODEL_ID` fails for a missing credential. `?quality=need|good|checking|few-examples|applied`
+ * and `?suggestions=none` pick the other states of the tab, for reviews and screenshots.
  */
 import { useToast } from '@n8n/composables/useToast';
 import { useI18n } from '@n8n/i18n';
@@ -18,7 +19,9 @@ import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
-import AgentQualityLanding from '@/features/agents/components/quality/AgentQualityLanding.vue';
+import AgentQualityLanding, {
+	type CheckRun,
+} from '@/features/agents/components/quality/AgentQualityLanding.vue';
 import AgentQualityChangeDetail from '@/features/agents/components/quality/AgentQualityChangeDetail.vue';
 import type { ModelTableRow } from '@/features/agents/components/quality/AgentQualityModelTable.vue';
 import type { AgentRunLineData } from '@/features/agents/components/runs/agentRunTile.types';
@@ -36,7 +39,7 @@ import { sanitizeModelId } from '@/features/agents/utils/model-string';
 import { normalizeWebSearchForModelChange } from '@/features/agents/utils/nativeWebSearch';
 import { normalizePromptCachingForModelChange } from '@/features/agents/utils/promptCaching';
 import {
-	landingPanelState,
+	improveSlotState,
 	metricWinners,
 	modelCells,
 	switchParts,
@@ -46,6 +49,7 @@ import {
 } from '@/features/agents/utils/quality-landing';
 import {
 	SAMPLE_EXAMPLES,
+	SAMPLE_FAILING_MODEL_ID,
 	SAMPLE_LAUNCH_MODEL,
 	SAMPLE_MODELS,
 	SAMPLE_NEED_FAILURE,
@@ -123,18 +127,27 @@ const toNumbers = (check: {
 const launchNumbers = toNumbers(quality.checks[0]);
 const latestNumbers = toNumbers(quality.checks[quality.checks.length - 1]);
 
-/** GYM FAKE: `?suggestions=none` shows the tab with no suggestion. */
+const fixture = computed(() => queryString('quality'));
+
+/** The model applied to the draft from this page, until you undo it or leave. */
+const appliedId = ref<string | null>(
+	fixture.value === 'applied' ? (quality.suggested.value?.modelId ?? null) : null,
+);
+
+/**
+ * Our suggestion: the one that waits for a decision, or the one you just applied, which stays in
+ * place with Undo. GYM FAKE: `?suggestions=none` and the fixtures without one hide it.
+ */
 const suggestedModel = computed<SampleModel | undefined>(() => {
 	if (queryString('suggestions') === 'none') return undefined;
-	const fixture = queryString('quality');
-	if (fixture === 'good' || fixture === 'need') return undefined;
+	if (['good', 'need', 'checking', 'few-examples'].includes(fixture.value ?? '')) return undefined;
+	const applied = quality.suggested.value;
+	if (applied && applied.modelId === appliedId.value) return sampleModel(applied.modelId);
 	return sampleModel(quality.suggestion.value?.modelId);
 });
 
-const state = computed(() =>
-	landingPanelState(queryString('quality'), Boolean(suggestedModel.value)),
-);
-const needsYou = computed(() => state.value === 'need');
+const slotState = computed(() => improveSlotState(fixture.value, Boolean(suggestedModel.value)));
+const needsYou = computed(() => fixture.value === 'need');
 
 /** Now, with one example that stopped reaching its goal in the "Needs you" state. */
 const nowNumbers = computed<ModelNumbers>(() =>
@@ -165,8 +178,12 @@ interface TriedModel {
 	/** When each lane started and ended, for the time at the end of its line. */
 	times: Ref<Record<string, LaneTime>>;
 	done: Ref<boolean>;
+	/** The replay could not run. */
+	failed: Ref<boolean>;
 	stop: () => void;
 }
+
+type TileRun = Omit<TriedModel, 'stop'>;
 
 /** GYM FAKE: the step between two examples in the run tile. */
 const TILE_STAGGER_MS = 400;
@@ -180,7 +197,7 @@ const TILE_SETTLE_MS = 700;
  * uses its tool, answers and gets its goal check, with the words of its sample replay. The goal
  * of an example flips when the model flips it. Returns a stop.
  */
-function playTile(own: Omit<TriedModel, 'stop'>) {
+function playTile(own: TileRun, onEnd?: () => void) {
 	const timers = new Set<ReturnType<typeof setTimeout>>();
 	const at = (ms: number, fn: () => void) => {
 		const timer = setTimeout(() => {
@@ -220,16 +237,42 @@ function playTile(own: Omit<TriedModel, 'stop'>) {
 		});
 	});
 	const last = (SAMPLE_EXAMPLES.length - 1) * TILE_STAGGER_MS + TILE_STEPS_MS.verdict;
-	at(last + TILE_SETTLE_MS, () => (own.done.value = true));
+	at(last + TILE_SETTLE_MS, () => {
+		own.done.value = true;
+		onEnd?.();
+	});
 	return () => {
 		for (const timer of timers) clearTimeout(timer);
 		timers.clear();
 	};
 }
 
+/** GYM FAKE: when the replay of the failing model stops, from its start. */
+const TILE_FAIL_MS = 1500;
+
+/** GYM FAKE: starts a replay that stops early, as when the provider has no credential. */
+function failTile(own: TileRun) {
+	own.tile.push({ type: 'start', at: Date.now() });
+	const first = SAMPLE_EXAMPLES[0];
+	own.times.value = { [first.id]: { start: Date.now() } };
+	own.tile.push({ type: 'thinking', lane: first.id });
+	const timer = setTimeout(() => (own.failed.value = true), TILE_FAIL_MS);
+	return () => clearTimeout(timer);
+}
+
+const newRun = (model: SampleModel): TileRun => ({
+	model,
+	tile: useAgentRunTile(
+		SAMPLE_EXAMPLES.map((example) => ({ id: example.id, label: example.title })),
+	),
+	times: ref<Record<string, LaneTime>>({}),
+	done: ref(false),
+	failed: ref(false),
+});
+
 /** The lines of a tile: one lane for each example, each with its own time. */
 const clock = useNow({ interval: 250 });
-function tileLines(own: TriedModel): AgentRunLineData[] {
+function tileLines(own: TileRun): AgentRunLineData[] {
 	return own.tile.lines.value
 		.filter((line) => line.role === 'agent')
 		.map((line) => {
@@ -254,12 +297,42 @@ const tryOptions = computed(() =>
 function tryModel(id: string) {
 	const model = sampleModel(id);
 	if (!model || tried.value.some((own) => own.model.id === id)) return;
-	const tile = useAgentRunTile(
-		SAMPLE_EXAMPLES.map((example) => ({ id: example.id, label: example.title })),
-	);
-	const own = { model, tile, times: ref<Record<string, LaneTime>>({}), done: ref(false) };
-	tried.value = [...tried.value, { ...own, stop: playTile(own) }];
+	const own = newRun(model);
+	const stop = model.id === SAMPLE_FAILING_MODEL_ID ? failTile(own) : playTile(own);
+	tried.value = [...tried.value, { ...own, stop }];
 }
+
+/** Replays a model whose replay failed. GYM FAKE: the retry always runs. */
+function retryModel(id: string) {
+	const index = tried.value.findIndex((own) => own.model.id === id);
+	if (index < 0) return;
+	tried.value[index].stop();
+	const own = newRun(tried.value[index].model);
+	const next = [...tried.value];
+	next[index] = { ...own, stop: playTile(own) };
+	tried.value = next;
+}
+
+/** GYM FAKE: `?quality=checking` replays the examples with the models on a loop, as a check would. */
+const check = shallowRef<TriedModel | null>(null);
+let unmounted = false;
+function startCheck() {
+	if (unmounted) return;
+	const own = newRun(SAMPLE_MODELS[0]);
+	check.value = { ...own, stop: playTile(own, () => setTimeout(startCheck, TILE_SETTLE_MS)) };
+}
+if (fixture.value === 'checking') startCheck();
+
+const checkRun = computed<CheckRun | undefined>(() => {
+	const own = check.value;
+	if (!own) return undefined;
+	return {
+		phase: own.tile.phase.value,
+		lines: tileLines(own),
+		focusLineId: own.tile.focusLineId.value,
+		startedAt: own.tile.startedAt.value,
+	};
+});
 
 function removeModel(id: string) {
 	tried.value.find((own) => own.model.id === id)?.stop();
@@ -268,7 +341,9 @@ function removeModel(id: string) {
 }
 
 onBeforeUnmount(() => {
+	unmounted = true;
 	for (const own of tried.value) own.stop();
+	check.value?.stop();
 });
 
 // ---------------------------------------------------------------------------
@@ -354,31 +429,35 @@ const nowCells = computed<ModelCell[]>(() =>
 	),
 );
 
-const rows = computed<ModelTableRow[]>(() => {
-	const list: ModelTableRow[] = [
-		{
-			id: LAUNCH_ID,
-			group: 'baseline',
-			kind: 'launch',
-			label: i18n.baseText('agentQuality.landing.atLaunch'),
-			model: SAMPLE_LAUNCH_MODEL.id,
-			cells: modelCells(launchNumbers),
-		},
-		{
-			id: NOW_ID,
-			group: 'baseline',
-			kind: 'now',
-			label: i18n.baseText('agentQuality.landing.now'),
-			model: SAMPLE_NOW_MODEL.id,
-			cells: nowCells.value,
-		},
-	];
+/** At launch and now. At launch hides when the agent still runs the model it launched with. */
+const baselineRows = computed<ModelTableRow[]>(() => [
+	...(SAMPLE_LAUNCH_MODEL.id === SAMPLE_NOW_MODEL.id
+		? []
+		: [
+				{
+					id: LAUNCH_ID,
+					kind: 'launch' as const,
+					label: i18n.baseText('agentQuality.landing.atLaunch'),
+					model: SAMPLE_LAUNCH_MODEL.id,
+					cells: modelCells(launchNumbers),
+				},
+			]),
+	{
+		id: NOW_ID,
+		kind: 'now',
+		label: i18n.baseText('agentQuality.landing.now'),
+		model: SAMPLE_NOW_MODEL.id,
+		cells: nowCells.value,
+	},
+]);
+
+const suggestionRows = computed<ModelTableRow[]>(() => {
 	const suggested = suggestedModel.value;
-	if (suggested) {
-		const cells = modelCells(numbersOf(suggested), nowNumbers.value);
-		list.push({
+	if (!suggested) return [];
+	const cells = modelCells(numbersOf(suggested), nowNumbers.value);
+	return [
+		{
 			id: suggested.id,
-			group: 'suggestions',
 			kind: 'model',
 			label: i18n.baseText('agentQuality.models.role.suggestion'),
 			model: suggested.id,
@@ -386,31 +465,45 @@ const rows = computed<ModelTableRow[]>(() => {
 			wins: winners.value[suggested.id],
 			summary: summaryOf(cells),
 			openable: true,
-		});
-	}
-	for (const own of tried.value) {
+			applied: appliedId.value === suggested.id,
+		},
+	];
+});
+
+/** The reason a replay failed. GYM FAKE: the provider of the model has no credential. */
+function failedReason(model: SampleModel): string {
+	const provider = model.model.slice(0, model.model.indexOf('/'));
+	return i18n.baseText('agentQuality.models.failed.credential', {
+		interpolate: { provider: provider.charAt(0).toLocaleUpperCase() + provider.slice(1) },
+	});
+}
+
+const triedRows = computed<ModelTableRow[]>(() =>
+	tried.value.map((own) => {
 		const done = own.done.value;
+		const failed = own.failed.value;
 		const cells = done ? modelCells(numbersOf(own.model), nowNumbers.value) : [];
-		list.push({
+		return {
 			id: own.model.id,
-			group: 'suggestions',
 			kind: 'model',
-			label: i18n.baseText('agentQuality.models.role.tried'),
-			model: own.model.id,
+			label: own.model.id,
 			cells,
 			wins: done ? winners.value[own.model.id] : undefined,
 			summary: done ? summaryOf(cells) : undefined,
 			openable: done,
 			removable: true,
-			running: done
-				? undefined
-				: i18n.baseText('agentQuality.models.replaying', {
-						adjustToNumber: SAMPLE_EXAMPLES.length,
-						interpolate: { count: String(SAMPLE_EXAMPLES.length) },
-					}),
+			applied: appliedId.value === own.model.id,
+			failed: failed ? failedReason(own.model) : undefined,
+			running:
+				done || failed
+					? undefined
+					: i18n.baseText('agentQuality.models.replaying', {
+							adjustToNumber: SAMPLE_EXAMPLES.length,
+							interpolate: { count: String(SAMPLE_EXAMPLES.length) },
+						}),
 			// The tile stays after the run, so its card can close with the content still in it.
 			run: {
-				open: !done,
+				open: !done && !failed,
 				title: i18n.baseText('agentQuality.models.replayTitle', {
 					interpolate: { model: own.model.id },
 				}),
@@ -419,10 +512,9 @@ const rows = computed<ModelTableRow[]>(() => {
 				focusLineId: own.tile.focusLineId.value,
 				startedAt: own.tile.startedAt.value,
 			},
-		});
-	}
-	return list;
-});
+		};
+	}),
+);
 
 // ---------------------------------------------------------------------------
 // The selected row
@@ -508,14 +600,42 @@ function historyResultOf(model: SampleModel): HistoryResult {
 	return 'noChange';
 }
 
-/** Applies a change, records it in the History as used, and goes back to the rows. */
-async function applyTry(change: AppliedTry) {
+/** What Undo puts back: the parts of the config that Apply to draft can change. */
+interface UndoApply {
+	modelId: string;
+	config: Partial<AgentJsonConfig>;
+	savedId: string;
+	decided?: string;
+}
+const lastApply = shallowRef<UndoApply | null>(null);
+
+/**
+ * Applies a change and records it in the History as used. From a comparison, it says so in a
+ * toast and goes back to the rows. From a row, the row says so, with Undo.
+ */
+async function applyTry(change: AppliedTry, from: 'comparison' | 'row' = 'comparison') {
+	const before: Partial<AgentJsonConfig> = {
+		model: props.config?.model,
+		credential: props.config?.credential,
+		config: props.config?.config,
+		providerTools: props.config?.providerTools,
+	};
 	if (!applyModel(change.modelKey)) return;
-	tries.record(change);
+	const saved = tries.record(change);
 	// Applying the suggested model decides the suggestion too.
 	const facts = quality.suggestion.value;
-	if (facts && sampleModel(facts.modelId)?.model === change.modelKey) {
-		quality.decide(facts.modelId, 'used');
+	const decided =
+		facts && sampleModel(facts.modelId)?.model === change.modelKey ? facts.modelId : undefined;
+	if (decided) quality.decide(decided, 'used');
+	if (from === 'row') {
+		lastApply.value = {
+			modelId: change.sourceReportId,
+			config: before,
+			savedId: saved.id,
+			decided,
+		};
+		appliedId.value = change.sourceReportId;
+		return;
 	}
 	toast.showMessage({
 		type: 'success',
@@ -535,14 +655,28 @@ async function applyTry(change: AppliedTry) {
 function onApply() {
 	const model = selectedModel.value;
 	if (!model) return;
-	void applyTry({
-		type: 'model',
-		modelKey: model.model,
-		model: model.id,
-		sourceReportId: model.id,
-		result: historyResultOf(model),
-	});
-	selectedId.value = null;
+	void applyTry(
+		{
+			type: 'model',
+			modelKey: model.model,
+			model: model.id,
+			sourceReportId: model.id,
+			result: historyResultOf(model),
+		},
+		'row',
+	);
+}
+
+/** Puts the model of the draft back, and the suggestion waits for a decision again. */
+function onUndo() {
+	const last = lastApply.value;
+	if (last && last.modelId === appliedId.value) {
+		emit('update:config', last.config);
+		tries.forget(last.savedId);
+		if (last.decided) quality.decide(last.decided, 'undecided');
+	}
+	lastApply.value = null;
+	appliedId.value = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -595,14 +729,20 @@ const openChange = computed(() => {
 
 		<div v-else :class="$style.home" data-test-id="agent-quality-home">
 			<AgentQualityLanding
-				:rows="rows"
+				:baseline-rows="baselineRows"
+				:suggestion-rows="suggestionRows"
+				:tried-rows="triedRows"
+				:state="slotState"
+				:check-run="checkRun"
 				:selected-id="shownSelectedId"
 				:try-options="tryOptions"
-				:needs-you="needsYou && !selectedModel"
+				:needs-you="needsYou"
 				@select="select"
 				@open="setChange"
 				@remove="removeModel"
 				@apply="onApply"
+				@undo="onUndo"
+				@retry="retryModel"
 				@try-model="tryModel"
 				@open-conversation="openConversation"
 			/>

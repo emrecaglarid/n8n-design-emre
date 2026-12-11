@@ -171,6 +171,12 @@ export const SAMPLE_MODELS: SampleModel[] = [
 	},
 ];
 
+/**
+ * GYM FAKE: the model whose first replay fails, because the instance has no credential for its
+ * provider. A retry replays it as usual.
+ */
+export const SAMPLE_FAILING_MODEL_ID = 'gemini-3-flash';
+
 export function sampleModel(id: string | undefined): SampleModel | undefined {
 	return SAMPLE_MODELS.find((model) => model.id === id);
 }

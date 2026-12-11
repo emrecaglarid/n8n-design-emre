@@ -34,5 +34,10 @@ export function useTryChange(agentId: () => string) {
 		return saved_;
 	}
 
-	return { saved, record };
+	/** Takes back a record, when the builder undoes the change. */
+	function forget(id: string) {
+		saved.value = saved.value.filter((entry) => entry.id !== id);
+	}
+
+	return { saved, record, forget };
 }

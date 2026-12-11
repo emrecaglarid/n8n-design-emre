@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	formatChatCost,
 	formatChatTime,
-	landingPanelState,
+	improveSlotState,
 	metricWinners,
 	modelCells,
 	relativeDay,
@@ -103,16 +103,17 @@ describe('formatters', () => {
 	});
 });
 
-describe('landingPanelState', () => {
+describe('improveSlotState', () => {
 	it('lets a fixture pick the state', () => {
-		expect(landingPanelState('need', true)).toBe('need');
-		expect(landingPanelState('good', true)).toBe('good');
+		expect(improveSlotState('checking', true)).toBe('checking');
+		expect(improveSlotState('few-examples', true)).toBe('few');
 	});
 
-	it('shows a waiting change first, then all good', () => {
-		expect(landingPanelState(undefined, true)).toBe('suggestion');
-		expect(landingPanelState(undefined, false)).toBe('good');
-		expect(landingPanelState('suggestion', false)).toBe('good');
+	it('shows the suggestion when there is one, else the note', () => {
+		expect(improveSlotState(undefined, true)).toBe('suggestion');
+		expect(improveSlotState('applied', true)).toBe('suggestion');
+		expect(improveSlotState(undefined, false)).toBe('none');
+		expect(improveSlotState('need', false)).toBe('none');
 	});
 });
 
