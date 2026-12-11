@@ -10,7 +10,7 @@
  *
  * The model rows of all cards are one radio group (`radioName`): a click on a row, or the arrow
  * keys, select it. The selected row grows a taller second line: a sentence on the switch, View
- * details and Apply to draft. Only our suggestion carries the purple tint (`tone="suggestion"`);
+ * details and Apply to draft. Our suggestion always carries the purple tint (`tone="suggestion"`);
  * a selected row of another card takes a light grey tint. A row applied to the draft keeps its
  * second line, with Undo.
  */
@@ -516,17 +516,14 @@ $tint: var(--assistant--color--highlight-1);
 	opacity: 1;
 }
 
-// Our suggestion: a light purple tint, and a stronger one when it is selected.
-.suggestionCard {
-	background-color: color-mix(in srgb, #{$tint} 2.5%, var(--background--surface));
-
-	.clip::before {
-		background: linear-gradient(
-			to right,
-			color-mix(in srgb, #{$tint} 8%, transparent),
-			color-mix(in srgb, #{$tint} 3%, transparent)
-		);
-	}
+// Our suggestion keeps its purple tint, selected or not. Only its second line comes and goes.
+.suggestionCard .clip::before {
+	background: linear-gradient(
+		to right,
+		color-mix(in srgb, #{$tint} 8%, transparent),
+		color-mix(in srgb, #{$tint} 3%, transparent)
+	);
+	opacity: 1;
 }
 
 .itemEnter {

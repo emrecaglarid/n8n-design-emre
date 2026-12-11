@@ -231,7 +231,7 @@ const note = computed(() =>
 .landing {
 	display: flex;
 	flex-direction: column;
-	gap: var(--spacing--sm);
+	gap: var(--spacing--md);
 	min-width: 0;
 }
 
@@ -239,17 +239,17 @@ const note = computed(() =>
 	margin: 0;
 }
 
-// The suggestion sits closer to now than the other cards: the dashed line is the gap.
+// The dashed line takes the place of the gap between now and the suggestion.
 .suggestion {
 	display: flex;
 	flex-direction: column;
 	align-items: stretch;
-	margin-top: calc(-1 * var(--spacing--sm));
+	margin-top: calc(-1 * var(--spacing--md));
 }
 
 .connector {
 	align-self: center;
-	height: var(--spacing--lg);
+	height: var(--spacing--xl);
 	border-left: var(--border-width) dashed var(--border-color);
 }
 
