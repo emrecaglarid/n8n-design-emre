@@ -22,7 +22,9 @@ describe('Agent constants', () => {
 			return route.name === 'AgentView';
 		});
 
-		expect(agentRoute?.children).toContainEqual(
+		// The dev-only demo routes have no children, so narrow before reading them.
+		const children = agentRoute && 'children' in agentRoute ? agentRoute.children : undefined;
+		expect(children).toContainEqual(
 			expect.objectContaining({ name: AGENT_PREVIEW_VIEW, path: 'preview' }),
 		);
 	});

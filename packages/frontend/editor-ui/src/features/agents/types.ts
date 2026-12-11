@@ -69,7 +69,17 @@ export interface AgentEditRequestEvent {
 	changeRequest: string;
 }
 
-export type AgentSendToAssistantEvent = AgentFixWithAssistantEvent | AgentEditRequestEvent;
+/** Local design exploration: a ready draft for a Play all chat whose goal was not reached. */
+export interface AgentPlayAllFixEvent {
+	draft: string;
+	/** The Play all chat, which is not the chat open in the dock. */
+	sessionId: string;
+}
+
+export type AgentSendToAssistantEvent =
+	| AgentFixWithAssistantEvent
+	| AgentEditRequestEvent
+	| AgentPlayAllFixEvent;
 
 /**
  * Agent resource type definition.

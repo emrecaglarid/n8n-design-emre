@@ -41,6 +41,8 @@ export const AGENT_MODEL_COMPARISON_MODAL_KEY = 'agentModelComparisonModal';
 // The route names of the model comparison pages. Only this feature links to them.
 export const AGENT_MODEL_COMPARISON_LIST_VIEW = 'AgentModelComparisonListView';
 export const AGENT_MODEL_COMPARISON_REPORT_VIEW = 'AgentModelComparisonReportView';
+export const AGENT_RUN_TILE_DEMO_VIEW = 'AgentRunTileDemoView';
+export const AGENT_SUGGESTION_DEMO_VIEW = 'AgentSuggestionDemoView';
 
 /** The repeats of a comparison. The backend checks the same limits. */
 export const COMPARISON_REPEATS = { min: 1, max: 5, default: 3 } as const;
@@ -67,6 +69,12 @@ export const ADVANCED_SECTION_KEY = '__advanced';
 export const CONFIG_JSON_SECTION_KEY = '__config_json';
 /** Synthetic tree key for the agent executions tab. */
 export const EXECUTIONS_SECTION_KEY = '__executions';
+/** The Quality tab of the agent builder (`?section=quality`). */
+export const QUALITY_SECTION_KEY = 'quality';
+/** The comparison that the Quality tab shows (`?section=quality&comparison=<id>`). */
+export const COMPARISON_QUERY_PARAM = 'comparison';
+/** On the Sessions tab: show only the examples. */
+export const EXAMPLES_QUERY_PARAM = 'examples';
 
 /**
  * Rows read in one page of an agent's eval cases. Set to the row route's own ceiling

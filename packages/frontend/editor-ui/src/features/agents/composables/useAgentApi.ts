@@ -73,6 +73,7 @@ import type {
 import { getFullApiResponse, makeRestApiRequest, request } from '@n8n/rest-api-client';
 import type { IRestApiContext } from '@n8n/rest-api-client';
 import { isRecord } from '@n8n/utils/is-record';
+import { safeTestingVariants } from '../components/chatMode/safeTestingVariants';
 import { UnexpectedError } from '@n8n/errors';
 import type { AgentListItem } from '../agent.types';
 import type {
@@ -1278,12 +1279,26 @@ export const getAgentTestRunTools = async (
 	projectId: string,
 	agentId: string,
 ): Promise<AgentTestRunToolsResponse> => {
-	return await makeRestApiRequest<AgentTestRunToolsResponse>(
-		context,
-		'GET',
-		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/tools`,
-	);
+	try {
+		return await makeRestApiRequest<AgentTestRunToolsResponse>(
+			context,
+			'GET',
+			`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/tools`,
+		);
+	} catch (error) {
+		if (isGymMockedTestRun(error)) return { tools: [] };
+		throw error;
+	}
 };
+
+/**
+ * GYM STUB: this backend has the safe testing flag off, so its test-run routes answer 404. While
+ * the scripted test reply is on (`st_mock`), the test chat carries on without them. A held action
+ * never runs: the commit route has no stub.
+ */
+function isGymMockedTestRun(error: unknown): boolean {
+	return safeTestingVariants.mock && isRecord(error) && error.httpStatusCode === 404;
+}
 
 export const resetAgentTestRun = async (
 	context: IRestApiContext,
@@ -1291,12 +1306,17 @@ export const resetAgentTestRun = async (
 	agentId: string,
 	sessionId: string,
 ): Promise<AgentTestRunResetResponse> => {
-	return await makeRestApiRequest<AgentTestRunResetResponse>(
-		context,
-		'POST',
-		`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
-		{ sessionId },
-	);
+	try {
+		return await makeRestApiRequest<AgentTestRunResetResponse>(
+			context,
+			'POST',
+			`/projects/${encodeURIComponent(projectId)}/agents/v2/${encodeURIComponent(agentId)}/test-run/reset`,
+			{ sessionId },
+		);
+	} catch (error) {
+		if (isGymMockedTestRun(error)) return { reset: true };
+		throw error;
+	}
 };
 
 export const generateAgentTestScenarios = async (

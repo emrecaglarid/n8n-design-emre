@@ -22,8 +22,10 @@ import type { StartComparisonInput } from '@/features/agents/agentComparisons.ap
 import { useAgentModelCredentials } from '@/features/agents/composables/useAgentModelCredentials';
 import { useModelCatalog } from '@/features/agents/composables/useModelCatalog';
 import {
-	AGENT_MODEL_COMPARISON_REPORT_VIEW,
+	AGENT_BUILDER_VIEW,
+	COMPARISON_QUERY_PARAM,
 	COMPARISON_REPEATS,
+	QUALITY_SECTION_KEY,
 } from '@/features/agents/constants';
 import type { AgentModelProvider, AgentModelSelection } from '@/features/agents/model-providers';
 import { formatCostUsd } from '@/features/agents/utils/comparison-format';
@@ -189,9 +191,11 @@ async function onCompare() {
 	startError.value = null;
 	try {
 		const { id } = await comparisonsStore.start(projectId.value, agentId.value, input.value);
+		// The comparison opens inside the agent's Quality tab.
 		await router.push({
-			name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
-			params: { projectId: projectId.value, agentId: agentId.value, comparisonId: id },
+			name: AGENT_BUILDER_VIEW,
+			params: { projectId: projectId.value, agentId: agentId.value },
+			query: { section: QUALITY_SECTION_KEY, [COMPARISON_QUERY_PARAM]: id },
 		});
 		closeModal();
 	} catch (cause) {

@@ -2,7 +2,7 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AGENT_MODEL_COMPARISON_REPORT_VIEW } from '@/features/agents/constants';
+import { AGENT_BUILDER_VIEW } from '@/features/agents/constants';
 import AgentModelComparisonModal from '@/features/agents/components/AgentModelComparisonModal.vue';
 
 const state = vi.hoisted(() => ({
@@ -317,8 +317,9 @@ describe('AgentModelComparisonModal', () => {
 		await settle();
 
 		expect(state.routerPush).toHaveBeenCalledWith({
-			name: AGENT_MODEL_COMPARISON_REPORT_VIEW,
-			params: { projectId: 'p-1', agentId: 'a-1', comparisonId: 'cmp-1' },
+			name: AGENT_BUILDER_VIEW,
+			params: { projectId: 'p-1', agentId: 'a-1' },
+			query: { section: 'quality', comparison: 'cmp-1' },
 		});
 		expect(state.closeModal).toHaveBeenCalledWith('comparison-modal');
 	});
