@@ -2,8 +2,9 @@
 /**
  * The agent's Improve tab: the models as rows with the metrics as columns. At launch and now come
  * first, then the suggestions on a light tint (our suggestion, and the models you tried). The selected
- * suggestion carries Apply to draft in its row. A model opens its own page in the tab, from the
- * `change` query.
+ * suggestion grows a second line that sums up the switch, with Apply to draft. A model opens its own
+ * page in the tab, from the `change` query. `?wins=none` drops the emphasis on the best value of each
+ * metric among the suggestions.
  * A saved comparison opens from the `comparison` query; `from` says where the builder came from.
  *
  * GYM FAKE: every number comes from `utils/qualitySample.ts`, the same on any instance. A model you
@@ -39,7 +40,7 @@ import {
 	metricWinners,
 	modelCells,
 	switchParts,
-	type LandingMetricId,
+	type LandingDelta,
 	type ModelCell,
 	type ModelNumbers,
 } from '@/features/agents/utils/quality-landing';
@@ -283,40 +284,65 @@ const finished = computed(() => [
 	...tried.value.filter((own) => own.done.value).map((own) => own.model),
 ]);
 
-const WIN_KEYS: Record<
-	LandingMetricId,
-	'agentQuality.models.win.goals' | 'agentQuality.models.win.cost' | 'agentQuality.models.win.time'
-> = {
-	goals: 'agentQuality.models.win.goals',
-	cost: 'agentQuality.models.win.cost',
-	time: 'agentQuality.models.win.time',
-};
-
+/** The best value of each metric, among now and the models that finished. Only the suggestions show it. */
 const winners = computed(() =>
-	metricWinners([
-		{ id: NOW_ID, numbers: nowNumbers.value },
-		...finished.value.map((model) => ({ id: model.id, numbers: numbersOf(model) })),
-	]),
+	queryString('wins') === 'none'
+		? {}
+		: metricWinners([
+				{ id: NOW_ID, numbers: nowNumbers.value },
+				...finished.value.map((model) => ({ id: model.id, numbers: numbersOf(model) })),
+			]),
 );
 
-/** "Cheapest and fastest": the first word as it is, the others in lower case. */
-function joinLabels(parts: string[]): string {
-	const words = parts.map((part, index) =>
-		index === 0 ? part : part.charAt(0).toLocaleLowerCase() + part.slice(1),
+function goalsPart(delta: LandingDelta): string {
+	if (delta.kind !== 'goals') return i18n.baseText('agentQuality.models.summary.sameGoals');
+	return i18n.baseText(
+		delta.direction === 'more'
+			? 'agentQuality.models.summary.moreGoals'
+			: 'agentQuality.models.summary.fewerGoals',
+		{ adjustToNumber: delta.count, interpolate: { count: String(delta.count) } },
 	);
-	if (words.length < 2) return words[0] ?? '';
-	return i18n.baseText('agentQuality.models.label.and', {
-		interpolate: { list: words.slice(0, -1).join(', '), last: words[words.length - 1] },
-	});
 }
 
-/** The role of a suggestion row: what it wins, after "Suggested" for our suggestion. */
-function labelOf(id: string, suggested: boolean): string | undefined {
-	const parts = [
-		...(suggested ? [i18n.baseText('agentQuality.landing.suggested')] : []),
-		...(winners.value[id] ?? []).map((metric) => i18n.baseText(WIN_KEYS[metric])),
-	];
-	return parts.length ? joinLabels(parts) : undefined;
+function percentPart(delta: LandingDelta, metric: 'cost' | 'time'): string | undefined {
+	if (delta.kind !== 'percent') return undefined;
+	const key =
+		metric === 'cost'
+			? delta.direction === 'down'
+				? 'agentQuality.models.summary.cheaper'
+				: 'agentQuality.models.summary.pricier'
+			: delta.direction === 'down'
+				? 'agentQuality.models.summary.faster'
+				: 'agentQuality.models.summary.slower';
+	return i18n.baseText(key, { interpolate: { percent: String(delta.percent) } });
+}
+
+/** One sentence on a switch: "81% cheaper and 42% faster, same goals on your examples". */
+function summaryOf(cells: ModelCell[]): string | undefined {
+	const deltaOf = (id: ModelCell['id']) => cells.find((cell) => cell.id === id)?.delta;
+	const goals = deltaOf('goals');
+	const cost = deltaOf('cost');
+	const time = deltaOf('time');
+	if (!goals || !cost || !time) return undefined;
+	const moved = [percentPart(cost, 'cost'), percentPart(time, 'time')].filter(
+		(part): part is string => Boolean(part),
+	);
+	const changes =
+		moved.length === 2
+			? i18n.baseText('agentQuality.models.summary.and', {
+					interpolate: { first: moved[0], second: moved[1] },
+				})
+			: moved[0];
+	const goalsText = goalsPart(goals);
+	// When the goals move, they lead. When they hold, the cost and the time lead.
+	const [first, second] = goals.kind === 'goals' ? [goalsText, changes] : [changes, goalsText];
+	const sentence =
+		first && second
+			? i18n.baseText('agentQuality.models.summary.sentence', { interpolate: { first, second } })
+			: i18n.baseText('agentQuality.models.summary.only', {
+					interpolate: { first: first ?? second ?? goalsText },
+				});
+	return sentence.charAt(0).toLocaleUpperCase() + sentence.slice(1);
 }
 
 /** The cells of now. In the "Needs you" state, its goals say how many stopped today. */
@@ -349,27 +375,31 @@ const rows = computed<ModelTableRow[]>(() => {
 	];
 	const suggested = suggestedModel.value;
 	if (suggested) {
+		const cells = modelCells(numbersOf(suggested), nowNumbers.value);
 		list.push({
 			id: suggested.id,
 			group: 'suggestions',
 			kind: 'model',
-			label: labelOf(suggested.id, true) ?? suggested.id,
+			label: i18n.baseText('agentQuality.models.role.suggestion'),
 			model: suggested.id,
-			cells: modelCells(numbersOf(suggested), nowNumbers.value),
+			cells,
+			wins: winners.value[suggested.id],
+			summary: summaryOf(cells),
 			openable: true,
 		});
 	}
 	for (const own of tried.value) {
 		const done = own.done.value;
-		const label = done ? labelOf(own.model.id, false) : undefined;
+		const cells = done ? modelCells(numbersOf(own.model), nowNumbers.value) : [];
 		list.push({
 			id: own.model.id,
 			group: 'suggestions',
 			kind: 'model',
-			// A model with no win names itself, with nothing under it.
-			label: label ?? own.model.id,
-			model: label ? own.model.id : undefined,
-			cells: done ? modelCells(numbersOf(own.model), nowNumbers.value) : [],
+			label: i18n.baseText('agentQuality.models.role.tried'),
+			model: own.model.id,
+			cells,
+			wins: done ? winners.value[own.model.id] : undefined,
+			summary: done ? summaryOf(cells) : undefined,
 			openable: done,
 			removable: true,
 			running: done

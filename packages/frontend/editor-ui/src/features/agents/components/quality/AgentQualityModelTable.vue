@@ -2,14 +2,15 @@
 /**
  * The models of the Improve tab as rows, with the metrics as columns, in one card. "At launch"
  * and "Now" come first. Our suggestion and the models the builder tried follow on a light purple
- * tint, and an empty row at the end adds another model.
+ * tint, and a plain row at the end adds another model. Every row runs from edge to edge of the card.
  *
- * The first column carries the role of a row in bold ("Now", "Suggested", "Cheapest"), with the
+ * The first column carries the role of a row in bold ("Now", "Suggestion", "Tried"), with the
  * model under it in secondary text. Each cell shows the value and, under it, how it moved against
- * now.
+ * now. `wins` marks the best value of a metric with a quiet weight.
  *
  * The rows are one radio group: a click on a row, or the arrow keys, select it. The selected row
- * carries a stronger tint, and a selected suggestion carries Apply to draft at its right end.
+ * carries a stronger tint and grows a second line: a sentence on the switch, Apply to draft and
+ * View details.
  */
 import { N8nButton, N8nDropdownMenu, N8nIcon, N8nIconButton, N8nText } from '@n8n/design-system';
 import type { DropdownMenuItemProps } from '@n8n/design-system';
@@ -25,6 +26,7 @@ import {
 	formatChatCost,
 	formatChatTime,
 	type LandingDelta,
+	type LandingMetricId,
 	type LandingValue,
 	type ModelCell,
 } from '@/features/agents/utils/quality-landing';
@@ -34,12 +36,16 @@ export interface ModelTableRow {
 	group: 'baseline' | 'suggestions';
 	/** `launch` is history and cannot be selected. */
 	kind: 'launch' | 'now' | 'model';
-	/** The role of the row, in bold: "Now", "Suggested", "Cheapest and fastest". */
+	/** The role of the row, in bold: "Now", "Suggestion", "Tried". */
 	label: string;
 	/** The model, in secondary text under the label. */
 	model?: string;
 	/** Empty while the model still replays its examples. */
 	cells: ModelCell[];
+	/** The metrics where this row has the best value. Their values carry a quiet weight. */
+	wins?: LandingMetricId[];
+	/** One sentence on the switch, on the second line of the selected row. */
+	summary?: string;
 	/** The model opens the model's page. */
 	openable?: boolean;
 	removable?: boolean;
@@ -94,8 +100,10 @@ const PARTS = ['baseline', 'suggestions'] as const;
 
 const selectable = (row: ModelTableRow) => row.kind !== 'launch' && !row.running;
 const isSelected = (row: ModelTableRow) => row.id === props.selectedId;
-/** A model row can be applied. Its button keeps its room on every model row, so the column holds still. */
+/** A finished model row can be applied, from the second line that it grows when selected. */
 const canApply = (row: ModelTableRow) => row.kind === 'model' && !row.running;
+/** The row of now grows a second line only to lead to the example that stopped. */
+const hasDetail = (row: ModelTableRow) => canApply(row) || (row.kind === 'now' && props.needsYou);
 
 function select(row: ModelTableRow) {
 	if (selectable(row)) emit('select', row.id);
@@ -174,7 +182,6 @@ function formatDelta(delta: LandingDelta | null): string {
 					:class="$style.head"
 					>{{ i18n.baseText(metric.key) }}</N8nText
 				>
-				<span :class="$style.head" aria-hidden="true" />
 			</div>
 
 			<div :class="$style.groups">
@@ -195,7 +202,7 @@ function formatDelta(delta: LandingDelta | null): string {
 							:class="$style.item"
 							:data-test-id="`agent-quality-model-${row.id}`"
 						>
-							<div :class="$style.clip">
+							<div :class="[$style.clip, { [$style.clipSelected]: isSelected(row) }]">
 								<div
 									role="row"
 									:class="[
@@ -261,7 +268,7 @@ function formatDelta(delta: LandingDelta | null): string {
 										>
 									</span>
 									<span
-										v-for="slot in row.slots"
+										v-for="(slot, index) in row.slots"
 										:key="slot.id"
 										role="cell"
 										:class="$style.cell"
@@ -275,7 +282,12 @@ function formatDelta(delta: LandingDelta | null): string {
 												<N8nText
 													step="sm"
 													:color="row.kind === 'launch' ? 'text-base' : 'text-dark'"
-													:class="$style.number"
+													:class="[
+														$style.number,
+														{ [$style.win]: row.wins?.includes(slot.cell.id) },
+													]"
+													:data-win="row.wins?.includes(slot.cell.id) ? 'true' : undefined"
+													data-test-id="agent-quality-model-value"
 													>{{ formatValue(slot.cell.value) }}</N8nText
 												>
 												<N8nText
@@ -287,34 +299,8 @@ function formatDelta(delta: LandingDelta | null): string {
 												>
 											</span>
 										</Transition>
-									</span>
-									<span role="cell" :class="[$style.cell, $style.actions]">
-										<N8nButton
-											v-if="row.kind === 'now' && needsYou"
-											variant="outline"
-											size="small"
-											data-test-id="agent-quality-open-conversation"
-											@click.stop="emit('openConversation')"
-											>{{ i18n.baseText('agentQuality.landing.openConversation') }}</N8nButton
-										>
-										<N8nButton
-											v-if="canApply(row)"
-											variant="solid"
-											size="small"
-											:class="[$style.apply, { [$style.applyShown]: isSelected(row) }]"
-											:tabindex="isSelected(row) ? undefined : -1"
-											:aria-hidden="isSelected(row) ? undefined : 'true'"
-											:aria-label="
-												i18n.baseText('agentQuality.models.applyLabel', {
-													interpolate: { model: row.model ?? row.label },
-												})
-											"
-											data-test-id="agent-quality-use"
-											@click.stop="emit('apply')"
-											>{{ i18n.baseText('agentQuality.landing.apply') }}</N8nButton
-										>
 										<N8nIconButton
-											v-if="row.removable"
+											v-if="row.removable && index === row.slots.length - 1"
 											variant="ghost"
 											size="small"
 											icon="x"
@@ -328,6 +314,66 @@ function formatDelta(delta: LandingDelta | null): string {
 											@click.stop="emit('remove', row.id)"
 										/>
 									</span>
+								</div>
+								<!-- The selected row grows a second line across the row, as an accordion. -->
+								<div
+									v-if="hasDetail(row)"
+									:class="[$style.detail, { [$style.detailOpen]: isSelected(row) }]"
+									:inert="!isSelected(row)"
+									:aria-hidden="isSelected(row) ? undefined : 'true'"
+									data-test-id="agent-quality-model-detail"
+									:data-open="isSelected(row) ? 'true' : 'false'"
+								>
+									<div :class="$style.detailClip">
+										<div :class="$style.detailLine">
+											<N8nText
+												step="sm"
+												color="text-base"
+												data-test-id="agent-quality-model-summary"
+												>{{
+													row.kind === 'now'
+														? i18n.baseText('agentQuality.models.needsYou')
+														: row.summary
+												}}</N8nText
+											>
+											<span :class="$style.detailActions">
+												<N8nButton
+													v-if="row.kind === 'now'"
+													variant="outline"
+													size="small"
+													data-test-id="agent-quality-open-conversation"
+													@click.stop="emit('openConversation')"
+													>{{ i18n.baseText('agentQuality.landing.openConversation') }}</N8nButton
+												>
+												<template v-else>
+													<N8nButton
+														variant="outline"
+														size="small"
+														:aria-label="
+															i18n.baseText('agentQuality.models.detailsLabel', {
+																interpolate: { model: row.model ?? row.label },
+															})
+														"
+														data-test-id="agent-quality-model-details"
+														@click.stop="emit('open', row.id)"
+														>{{ i18n.baseText('agentQuality.models.details') }}</N8nButton
+													>
+													<N8nButton
+														variant="solid"
+														size="small"
+														:aria-label="
+															i18n.baseText('agentQuality.models.applyLabel', {
+																interpolate: { model: row.model ?? row.label },
+															})
+														"
+														data-test-id="agent-quality-use"
+														@click.stop="emit('apply')"
+														>{{ i18n.baseText('agentQuality.landing.apply') }}</N8nButton
+													>
+												</template>
+											</span>
+										</div>
+									</div>
 								</div>
 								<!-- While the model replays, the run tile of Play all opens under its row. -->
 								<div
@@ -353,12 +399,12 @@ function formatDelta(delta: LandingDelta | null): string {
 							</div>
 						</div>
 
-						<!-- The last row of the suggestions: an empty row that adds a model to try. -->
+						<!-- The last row of the suggestions: a plain row that adds a model to try. -->
 						<div
 							v-if="part === 'suggestions' && tryItems.length"
 							key="try-another"
 							role="row"
-							:class="$style.item"
+							:class="[$style.item, $style.tryItem]"
 						>
 							<span role="cell" :class="$style.tryCell">
 								<N8nDropdownMenu
@@ -391,7 +437,7 @@ function formatDelta(delta: LandingDelta | null): string {
 
 <style module lang="scss">
 $row-line: var(--border-width) solid var(--border-color--subtle);
-$tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transparent);
+$tint: var(--assistant--color--highlight-1);
 
 // The table sizes to the panel, so the label column gives way first in a narrow panel.
 .wrap {
@@ -400,7 +446,7 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 
 // One grid for the header and both groups, so every column lines up from group to group.
 .table {
-	--quality-models--columns: minmax(10rem, 1.8fr) repeat(3, minmax(0, 1fr)) max-content;
+	--quality-models--columns: minmax(10rem, 1.8fr) repeat(3, minmax(0, 1fr));
 
 	display: grid;
 	grid-template-columns: var(--quality-models--columns);
@@ -416,9 +462,10 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	grid-template-columns: subgrid;
 }
 
-// One white card, as the Sessions list: an outline, a small shadow and a 2px inset.
+// One white card, as the Sessions list. The rows run from edge to edge, and the card clips their
+// tint at its corners.
 .groups {
-	padding: var(--spacing--5xs);
+	overflow: hidden;
 	border-radius: calc(var(--radius) + var(--spacing--5xs));
 	outline: var(--border);
 	background-color: var(--background--surface);
@@ -427,9 +474,8 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 
 // The suggestions share a light purple tint, so they read as one group under now.
 .suggestions {
-	margin-top: var(--spacing--5xs);
-	border-radius: var(--radius);
-	background-color: color-mix(in srgb, var(--assistant--color--highlight-1) 4%, transparent);
+	border-top: $row-line;
+	background-color: color-mix(in srgb, #{$tint} 2.5%, transparent);
 }
 
 .row {
@@ -451,8 +497,30 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 }
 
 .clip {
+	position: relative;
 	min-height: 0;
 	overflow: hidden;
+	isolation: isolate;
+
+	// The tint of the selected row, over the row and its second line. It fades in and out.
+	&::before {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: 0;
+		background: linear-gradient(
+			to right,
+			color-mix(in srgb, #{$tint} 8%, transparent),
+			color-mix(in srgb, #{$tint} 3%, transparent)
+		);
+		opacity: 0;
+		transition: opacity 150ms ease-out;
+		pointer-events: none;
+	}
+}
+
+.clipSelected::before {
+	opacity: 1;
 }
 
 .itemEnter {
@@ -474,26 +542,6 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 
 .modelRow {
 	min-height: var(--height--3xl);
-	border-radius: var(--radius);
-	isolation: isolate;
-
-	// The tint of the selected row, stronger than the tint of the group. It fades in and out.
-	&::before {
-		content: '';
-		position: absolute;
-		z-index: -1;
-		inset: 0;
-		border: var(--border-width) solid $tint-edge;
-		border-radius: inherit;
-		background: linear-gradient(
-			to right,
-			color-mix(in srgb, var(--assistant--color--highlight-1) 12%, transparent),
-			color-mix(in srgb, var(--assistant--color--highlight-1) 5%, transparent)
-		);
-		opacity: 0;
-		transition: opacity 150ms ease-out;
-		pointer-events: none;
-	}
 }
 
 .selectable {
@@ -511,10 +559,6 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	}
 }
 
-.selected::before {
-	opacity: 1;
-}
-
 .cell {
 	display: flex;
 	align-items: center;
@@ -522,8 +566,10 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	padding: var(--spacing--xs);
 }
 
-// The role in bold, and the model under it.
+// The role in bold, and the model under it. It starts on the same edge as the second line of the
+// selected row.
 .labelCell {
+	padding-inline-start: var(--spacing--sm);
 	flex-direction: column;
 	align-items: flex-start;
 	justify-content: center;
@@ -572,6 +618,11 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	white-space: nowrap;
 }
 
+// The best value of a metric among the suggestions: a quiet weight, no color or badge.
+.win {
+	font-weight: var(--font-weight--bold);
+}
+
 // A value that arrives when a replay ends fades in.
 .valueEnter {
 	transition: opacity var(--duration--snappy) ease-out;
@@ -593,29 +644,10 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	color: var(--text-color--subtle);
 }
 
-.actions {
-	justify-content: flex-end;
-	gap: var(--spacing--4xs);
-}
-
-// Apply to draft keeps its room on each model row and shows on the selected one, so the button
-// seems to move with the selection while the columns hold still.
-.apply {
-	visibility: hidden;
-	opacity: 0;
-	transition:
-		opacity 150ms ease-out,
-		visibility 0s linear 150ms;
-}
-
-.applyShown {
-	visibility: visible;
-	opacity: 1;
-	transition: opacity 150ms ease-out;
-}
-
-// The remove button shows on hover and on focus. Without hover, it always shows.
+// The remove button sits at the end of the last cell. It shows on hover and on focus. Without
+// hover, it always shows.
 .remove {
+	margin-inline-start: auto;
 	opacity: 0;
 	transition: opacity 100ms ease-out;
 
@@ -627,6 +659,42 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 .modelRow:hover .remove,
 .modelRow:focus-within .remove {
 	opacity: 1;
+}
+
+// The second line of the selected row opens as an accordion, and closes the same way.
+.detail {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	transition:
+		grid-template-rows var(--duration--snappy) var(--easing--ease-out-quint),
+		opacity var(--duration--snappy) var(--easing--ease-out-quint);
+}
+
+.detailOpen {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+
+.detailClip {
+	min-height: 0;
+	overflow: hidden;
+}
+
+.detailLine {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--spacing--2xs) var(--spacing--sm);
+	padding: 0 var(--spacing--sm) var(--spacing--xs);
+}
+
+.detailActions {
+	display: flex;
+	gap: var(--spacing--2xs);
+	margin-inline-start: auto;
 }
 
 // While a model replays, its run tile opens under the row, and closes the same way after.
@@ -654,11 +722,14 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	padding: 0 var(--spacing--xs) var(--spacing--sm);
 }
 
-// The empty row that adds a model: a quiet dashed outline across the row.
+// The row that adds a model: a plain row on white under the divider, as wide as the card.
+.tryItem {
+	background-color: var(--background--surface);
+}
+
 .tryCell {
 	display: flex;
 	grid-column: 1 / -1;
-	padding: var(--spacing--4xs);
 }
 
 .tryRow {
@@ -666,10 +737,9 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 	flex: 1;
 	align-items: center;
 	gap: var(--spacing--2xs);
-	min-height: var(--height--xl);
-	padding-inline: var(--spacing--2xs);
-	border: var(--border-width) dashed var(--border-color);
-	border-radius: var(--radius);
+	min-height: var(--height--2xl);
+	padding-inline: var(--spacing--sm);
+	border: none;
 	background: none;
 	color: var(--text-color--subtle);
 	font: inherit;
@@ -692,6 +762,7 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 @media (prefers-reduced-motion: reduce) {
 	.itemEnter,
 	.itemLeave,
+	.detail,
 	.runCard {
 		transition: opacity 150ms ease-out;
 	}
@@ -699,7 +770,7 @@ $tint-edge: color-mix(in srgb, var(--assistant--color--highlight-1) 24%, transpa
 
 @container quality-models (width < 34rem) {
 	.table {
-		--quality-models--columns: minmax(7rem, 1.2fr) repeat(3, minmax(0, 1fr)) max-content;
+		--quality-models--columns: minmax(7rem, 1.2fr) repeat(3, minmax(0, 1fr));
 	}
 
 	.cell {
