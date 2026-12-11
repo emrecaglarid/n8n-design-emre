@@ -2,6 +2,7 @@ import { ResponseError } from '@n8n/rest-api-client/utils';
 import { createTestingPinia } from '@pinia/testing';
 import { configure, fireEvent, screen, waitFor, within } from '@testing-library/vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { safeTestingVariants } from '@/features/agents/components/chatMode/safeTestingVariants';
 import { nextTick, ref } from 'vue';
 
 import { createComponentRenderer } from '@/__tests__/render';
@@ -156,6 +157,11 @@ describe('heldActions helpers', () => {
 });
 
 describe('AgentTestRunEmptyState', () => {
+	// The design branch defaults to the container landing; these tests cover the current one.
+	beforeEach(() => {
+		safeTestingVariants.intro = 'current';
+	});
+
 	const renderEmptyState = createComponentRenderer(AgentTestRunEmptyState);
 
 	it('renders the safe-testing title, two bullets, and clickable starter chips', async () => {

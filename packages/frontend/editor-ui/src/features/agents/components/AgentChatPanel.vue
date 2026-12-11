@@ -73,6 +73,15 @@ import {
 } from '@/features/ai/shared/agentsChat/interactionRegistry';
 import AgentChatEmptyState from './AgentChatEmptyState.vue';
 import AgentNewTestRunButton from './AgentNewTestRunButton.vue';
+import AgentTestLandingContainer from '@/features/agents/components/chatMode/AgentTestLandingContainer.vue';
+import {
+	playAllActive,
+	playAllGoalKey,
+	playAllRunOf,
+	playAllState,
+	playAllScenarios,
+	resetPlayAll,
+} from '@/features/agents/components/chatMode/playAllScenarios';
 import AgentTestRunToolsNotice from './AgentTestRunToolsNotice.vue';
 import type {
 	ChatMessage,
@@ -85,6 +94,7 @@ import AgentChatMessageList from './AgentChatMessageList.vue';
 import InteractiveCard from './interactive/InteractiveCard.vue';
 import AgentChatPlan from './AgentChatPlan.vue';
 import AgentChatTaskStopNotice from './AgentChatTaskStopNotice.vue';
+import AgentPlayAllResult from './chatMode/AgentPlayAllResult.vue';
 import SessionFilesList from './SessionFilesList.vue';
 import { isRetryableChatError } from '../utils/errors';
 import { formatAgentElapsedTime } from '../utils/agent-elapsed-time';
@@ -118,6 +128,15 @@ import {
 } from '../composables/useAgentApi';
 import { useAgentTestRunTools } from '@/features/agents/composables/useAgentTestRunTools';
 import { useAgentSafeTestingFlag } from '@/features/agents/composables/useAgentSafeTestingFlag';
+import AgentSendAsSwitch from '@/features/agents/components/chatMode/AgentSendAsSwitch.vue';
+import AgentSimulatedSlackComposerHeader from '@/features/agents/components/chatMode/AgentSimulatedSlackComposerHeader.vue';
+import {
+	DEFAULT_SIMULATED_SLACK,
+	LANDING_SCENARIOS,
+	encodeSimulatedSlack,
+	safeTestingVariants,
+	simulatedSlackDraft,
+} from '@/features/agents/components/chatMode/safeTestingVariants';
 import { AGENT_ATTACHMENT_URL_KEY } from './agentChatInjectionKeys';
 import ToolApprovalCard from '@/features/ai/shared/components/ToolApprovalCard.vue';
 
@@ -146,6 +165,8 @@ const props = withDefaults(
 		agentStatus: 'draft' | 'production';
 		connectedTriggers: string[];
 		canSendToAssistant?: boolean;
+		/** Local design exploration: the n8n Assistant can open, even before its setup. */
+		canOpenAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
 		beforeSend?: (message: AgentChatSend) => Promise<void> | void;
 		inputDraft?: string;
@@ -234,6 +255,7 @@ const props = withDefaults(
 		continueSessionId: undefined,
 		newSession: false,
 		canSendToAssistant: false,
+		canOpenAssistant: false,
 		dismissedFixToolCallIds: () => [],
 		beforeSend: undefined,
 		inputDraft: undefined,
@@ -322,6 +344,8 @@ defineSlots<{
 	 * composer does not take input, as for the built-in attach button.
 	 */
 	'footer-start'?: (props: { disabled: boolean }) => unknown;
+	/** Controls before the built-in buttons at the start of the composer footer. */
+	'composer-start'?: () => unknown;
 	/**
 	 * Content directly above the composer, or above a card that replaces it.
 	 * The scroll-to-bottom button shares its line.
@@ -335,7 +359,16 @@ defineSlots<{
 	 */
 	'message-actions'?: (props: { message: ChatMessage; executionId?: string }) => unknown;
 	/** Content rendered directly below an assistant reply that executed tool calls. */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		replyText: string;
+		/** The channel that the reply goes back to, when the turn came from one. */
+		replySource?: 'email' | 'slack';
+		/** The Slack channel of the thread that the reply goes to. */
+		replyChannel?: string;
+	}) => unknown;
 	/** Content below the composer. */
 	'input-footer'?: () => unknown;
 	/** The `references` of a user message, for example mentioned workflows. */
@@ -1248,6 +1281,14 @@ const showStop = computed(
 );
 
 const chatPlaceholder = computed(() => {
+	if (isSimulatedSlackDraft.value) {
+		return locale.baseText('agents.testRun.explore.slack.modePlaceholder', {
+			interpolate: {
+				agentName: props.agentConfig?.name?.trim() || 'the agent',
+				channel: simulatedSlackDraft.channel,
+			},
+		});
+	}
 	if (queuedMessages.value.length > 0) {
 		return locale.baseText(
 			isMacOs
@@ -1475,7 +1516,20 @@ function trackSentToN8nChat(hadNoMessagesBeforeSend: boolean) {
 }
 
 async function onSubmit(): Promise<SubmitResult> {
-	return await submitDraft(inputText.value.trim(), [...attachedFiles.value]);
+	const text = inputText.value.trim();
+	// Local design exploration: a simulated Slack draft goes out as a simulated Slack message.
+	if (isSimulatedSlackDraft.value && text) {
+		simulatedSlackDraft.active = false;
+		return await submitDraft(
+			encodeSimulatedSlack({
+				channel: simulatedSlackDraft.channel,
+				sender: simulatedSlackDraft.sender,
+				text,
+			}),
+			[...attachedFiles.value],
+		);
+	}
+	return await submitDraft(text, [...attachedFiles.value]);
 }
 
 function emitMessageSending(message: {
@@ -1882,6 +1936,122 @@ const showSessionFilesToggle = computed(
 
 const safeTestingFlag = useAgentSafeTestingFlag();
 const isSafeTestingEnabled = computed(() => props.channel === 'chat' && safeTestingFlag.value);
+
+/**
+ * Local design exploration (`st_intro=container`): while the test chat is empty, the
+ * title, the two lines and the starters sit in one tinted container with the composer.
+ */
+const showsLandingContainer = computed(
+	() =>
+		isSafeTestingEnabled.value &&
+		safeTestingVariants.intro === 'container' &&
+		displayedMessages.value.length === 0 &&
+		((!isStreaming.value && !isLoadingHistory.value) || isLoadingNewChat.value),
+);
+
+/** The container exploration keeps a plain composer: "New test chat" at the start, no attach or voice. */
+const showsQuietTestComposer = computed(
+	() => isSafeTestingEnabled.value && safeTestingVariants.intro === 'container',
+);
+
+function onLandingSelect(prompt: string) {
+	void sendHostMessage(prompt);
+}
+
+/** Play all runs the scenarios in the background; the landing keeps the composer away until they finish. */
+function onPlayAll() {
+	playAllScenarios(
+		{
+			restApiContext: rootStore.restApiContext,
+			projectId: props.projectId,
+			agentId: props.agentId,
+		},
+		(key) => locale.baseText(key),
+	);
+}
+
+/**
+ * Play all goals that were not reached: hand the n8n Assistant one draft with,
+ * for each scenario, the goal, why it failed and where the agent went wrong.
+ * The draft is prefilled, not sent.
+ */
+function onPlayAllFix(scenarioIds: string[]) {
+	const items = scenarioIds.flatMap((scenarioId) => {
+		const run = playAllState.runs[scenarioId];
+		const scenario = LANDING_SCENARIOS.find((item) => item.id === scenarioId);
+		const goalKey = playAllGoalKey(scenarioId);
+		if (!run || !scenario || !goalKey || run.verdict === 'achieved') return [];
+		const lines = [
+			locale.baseText('agents.testRun.explore.playAll.fixDraft.scenario', {
+				interpolate: { scenario: locale.baseText(scenario.labelKey) },
+			}),
+			locale.baseText('agents.testRun.explore.playAll.fixDraft.goal', {
+				interpolate: { goal: locale.baseText(goalKey) },
+			}),
+		];
+		if (run.reason) {
+			lines.push(
+				locale.baseText('agents.testRun.explore.playAll.fixDraft.why', {
+					interpolate: { reason: `${run.reason}.` },
+				}),
+			);
+		}
+		if (run.excerpt) {
+			lines.push(
+				locale.baseText('agents.testRun.explore.playAll.fixDraft.excerpt', {
+					interpolate: { excerpt: run.excerpt },
+				}),
+			);
+		}
+		return [{ sessionId: run.sessionId, text: lines.join('\n') }];
+	});
+	if (items.length === 0) return;
+	const draft = [
+		locale.baseText(
+			items.length === 1
+				? 'agents.testRun.explore.playAll.fixDraft.introOne'
+				: 'agents.testRun.explore.playAll.fixDraft.introMany',
+		),
+		...items.map((item) => item.text),
+		locale.baseText(
+			items.length === 1
+				? 'agents.testRun.explore.playAll.fixDraft.askOne'
+				: 'agents.testRun.explore.playAll.fixDraft.askMany',
+		),
+	].join('\n\n');
+	emit('send-to-assistant', { draft, sessionId: items[0].sessionId });
+}
+
+/** Clear the Play all results and go back to the idle landing. */
+function onPlayAllStartOver() {
+	resetPlayAll();
+}
+
+/** A finished Play all chat ends with its goal result. */
+const playAllResult = computed(() => {
+	const run = playAllRunOf(props.continueSessionId);
+	return run?.status === 'done' && run.verdict ? run : undefined;
+});
+
+/** While Play all runs, and on its results, the landing has no composer: the results end in their own actions. */
+const hidesComposerForPlayAll = computed(() => showsLandingContainer.value && playAllActive.value);
+const isSimulatedSlackDraft = computed(
+	() =>
+		isSafeTestingEnabled.value &&
+		simulatedSlackDraft.active &&
+		(safeTestingVariants.slack === 'mode' || safeTestingVariants.slack === 'switch'),
+);
+const showSendAsSwitch = computed(
+	() => isSafeTestingEnabled.value && safeTestingVariants.slack === 'switch',
+);
+// A new simulated Slack draft starts from a sample message, so the starter is one click.
+watch(
+	() => simulatedSlackDraft.active,
+	(active) => {
+		if (active && !inputText.value.trim()) inputText.value = DEFAULT_SIMULATED_SLACK.text;
+		if (!active && inputText.value === DEFAULT_SIMULATED_SLACK.text) inputText.value = '';
+	},
+);
 const testRunConfigKey = computed(() => {
 	if (!isSafeTestingEnabled.value || !props.agentConfig) return '';
 	return JSON.stringify({
@@ -1910,6 +2080,8 @@ watch(
 
 async function onNewTestRun() {
 	if (isResettingTestRun.value || isStreaming.value) return;
+	// "New test chat" also clears the Play all tiles.
+	resetPlayAll();
 	isResettingTestRun.value = true;
 	const request = ++testRunResetRequest;
 	// The panel can move to another chat while the request runs.
@@ -2064,7 +2236,25 @@ onBeforeUnmount(() => {
 		]"
 	>
 		<DefineInput>
-			<div :class="$style.inputArea">
+			<div
+				:class="[
+					$style.inputArea,
+					{
+						[$style.landingContainer]: showsLandingContainer,
+						[$style.testRunContainer]: hidesComposerForPlayAll,
+					},
+				]"
+			>
+				<AgentTestLandingContainer
+					v-if="showsLandingContainer"
+					:can-fix="canSendToAssistant || canOpenAssistant"
+					:project-id="projectId"
+					:agent-id="agentId"
+					@select-prompt="onLandingSelect"
+					@play-all="onPlayAll"
+					@fix="onPlayAllFix"
+					@start-over="onPlayAllStartOver"
+				/>
 				<slot name="above-input" />
 				<SessionFilesList
 					v-if="sessionFilesOpen"
@@ -2217,7 +2407,7 @@ onBeforeUnmount(() => {
 						/>
 					</div>
 				</div>
-				<div v-else :class="$style.composer">
+				<div v-else-if="!hidesComposerForPlayAll" :class="$style.composer">
 					<ChatInputBase
 						ref="chatInput"
 						v-model="inputText"
@@ -2231,7 +2421,7 @@ onBeforeUnmount(() => {
 						:tokens="inlineTokens"
 						:is-streaming="false"
 						:show-stop-button="showStop"
-						show-voice
+						:show-voice="!showsQuietTestComposer"
 						:show-attach="showAttach"
 						:show-attach-button="false"
 						:accepted-mime-types="acceptedMimeTypes"
@@ -2275,6 +2465,10 @@ onBeforeUnmount(() => {
 									continueSessionId && capabilities.traceLinks ? backgroundTraceRoute : undefined
 								"
 							/>
+							<AgentSendAsSwitch v-else-if="showSendAsSwitch" />
+						</template>
+						<template v-if="isSimulatedSlackDraft && safeTestingVariants.slack === 'mode'" #header>
+							<AgentSimulatedSlackComposerHeader />
 						</template>
 						<template v-if="hasAttachmentCards || $slots['composer-attachments']" #attachments>
 							<div v-if="$slots['composer-attachments']" :class="$style.attachmentsStrip">
@@ -2311,8 +2505,18 @@ onBeforeUnmount(() => {
 							</N8nAttachmentGroup>
 						</template>
 						<template #footer-start>
+							<slot name="composer-start" />
+							<!-- An empty chat has nothing to reset: the button shows from the first message. -->
+							<AgentNewTestRunButton
+								v-if="showsQuietTestComposer && displayedMessages.length > 0"
+								:label="locale.baseText('agents.testRun.explore.newTestChat')"
+								:require-confirmation="displayedMessages.length > 0"
+								:disabled="isStreaming"
+								:busy="isResettingTestRun"
+								@confirm="onNewTestRun"
+							/>
 							<N8nTooltip
-								v-if="showAttach && showAttachButton"
+								v-if="showAttach && showAttachButton && !showsQuietTestComposer"
 								as-child
 								:content="locale.baseText('chatInputBase.button.attach')"
 								placement="top"
@@ -2348,7 +2552,7 @@ onBeforeUnmount(() => {
 						</template>
 						<template v-if="$slots['composer-actions'] || isSafeTestingEnabled" #right-actions>
 							<AgentNewTestRunButton
-								v-if="isSafeTestingEnabled"
+								v-if="isSafeTestingEnabled && !showsQuietTestComposer"
 								:require-confirmation="displayedMessages.length > 0"
 								:disabled="isStreaming"
 								:busy="isResettingTestRun"
@@ -2425,7 +2629,10 @@ onBeforeUnmount(() => {
 			<slot name="empty-state">
 				<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 			</slot>
-			<div v-if="isSafeTestingEnabled && testRunTools.length > 0" :class="$style.testRunNotices">
+			<div
+				v-if="isSafeTestingEnabled && testRunTools.length > 0 && !showsLandingContainer"
+				:class="$style.testRunNotices"
+			>
 				<AgentTestRunToolsNotice :tools="testRunTools" />
 			</div>
 			<ReuseInput />
@@ -2453,7 +2660,7 @@ onBeforeUnmount(() => {
 						<AgentChatEmptyState :agent-config="agentConfig" :icon="emptyStateIcon" />
 					</slot>
 					<div
-						v-if="isSafeTestingEnabled && testRunTools.length > 0"
+						v-if="isSafeTestingEnabled && testRunTools.length > 0 && !showsLandingContainer"
 						:class="$style.testRunNotices"
 					>
 						<AgentTestRunToolsNotice :tools="testRunTools" />
@@ -2505,7 +2712,7 @@ onBeforeUnmount(() => {
 					<slot name="user-message-references" v-bind="referenceProps" />
 				</template>
 				<!-- Host offers end the transcript, so they share its column and scroll with it. -->
-				<template v-if="stopNotice || $slots['inline-offers']" #status>
+				<template v-if="stopNotice || $slots['inline-offers'] || playAllResult" #status>
 					<AgentChatTaskStopNotice
 						v-if="stopNotice"
 						:status="stopNotice"
@@ -2516,6 +2723,14 @@ onBeforeUnmount(() => {
 						@retry="stopTasks"
 					/>
 					<slot name="inline-offers" />
+					<AgentPlayAllResult
+						v-if="playAllResult"
+						:run="playAllResult"
+						:project-id="projectId"
+						:agent-id="agentId"
+						:can-fix="canSendToAssistant || canOpenAssistant"
+						@fix="onPlayAllFix([playAllResult.scenarioId])"
+					/>
 				</template>
 			</AgentChatMessageList>
 			<template #input>
@@ -2601,6 +2816,25 @@ onBeforeUnmount(() => {
 	margin: 0 auto;
 	position: relative;
 	left: calc(var(--agent-chat-reserved-end, 0px) / -2);
+}
+
+/* The `st_intro=container` landing: one tinted container around the starters and the composer. */
+.landingContainer {
+	width: calc(100% - var(--spacing--sm) * 2);
+	margin-bottom: var(--spacing--sm);
+	padding: var(--spacing--sm);
+	/* Concentric with the composer inside: its radius plus the padding. */
+	border-radius: calc(var(--radius--xl) + var(--spacing--sm));
+	background-color: var(--background--subtle);
+}
+
+/* A test run reads as one of the builder's cards: their radius, surface, border and padding. */
+.testRunContainer {
+	padding: var(--spacing--md) var(--spacing--sm);
+	border: var(--border);
+	border-radius: var(--radius);
+	background-color: var(--background--surface);
+	box-shadow: var(--shadow--xs);
 }
 
 .backgroundJobs {

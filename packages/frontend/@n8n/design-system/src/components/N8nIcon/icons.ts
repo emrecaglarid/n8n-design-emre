@@ -356,6 +356,7 @@ import IconLucideBookmark from '~icons/lucide/bookmark';
 import IconLucideCalculator from '~icons/lucide/calculator';
 import IconLucideCaseUpper from '~icons/lucide/case-upper';
 import IconLucideCircleDot from '~icons/lucide/circle-dot';
+import IconLucideFastForward from '~icons/lucide/fast-forward';
 import IconLucideCirclePause from '~icons/lucide/circle-pause';
 import IconLucideClipboardCheck from '~icons/lucide/clipboard-check';
 import IconLucideCloudDownload from '~icons/lucide/cloud-download';
@@ -859,6 +860,7 @@ export const updatedIconSet = {
 	'circle-check': BrandCircleCheck,
 	'circle-dollar-sign': BrandCircleDollarSign,
 	'circle-dot': IconLucideCircleDot,
+	'fast-forward': IconLucideFastForward,
 	'circle-ellipsis': BrandCircleEllipsis,
 	'circle-help': BrandCircleHelp,
 	'circle-minus': BrandCircleMinus,

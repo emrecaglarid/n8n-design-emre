@@ -28,6 +28,11 @@ const { clipboardCopy, getThreadDetail, routerResolve, showError, showMessage } 
 	},
 );
 
+const safeTestingFlag = { value: false };
+vi.mock('../composables/useAgentSafeTestingFlag', () => ({
+	useAgentSafeTestingFlag: () => safeTestingFlag,
+}));
+
 const pushListeners = new Set<(event: PushMessage) => void>();
 vi.mock('../composables/useAgentsN8nChatVariantC', () => ({
 	n8nChatOriginLabelKey: () => 'agentSessions.origin.n8nChat',

@@ -50,11 +50,17 @@ import AgentChatMemoryUsed from './AgentChatMemoryUsed.vue';
 import AgentChatBackgroundJobSignal from './AgentChatBackgroundJobSignal.vue';
 import AgentChatHostEvents from './AgentChatHostEvents.vue';
 import AgentChatMessageActions from './AgentChatMessageActions.vue';
+import AgentChatExampleButton from '@/features/agents/components/quality/AgentChatExampleButton.vue';
 import AgentChatMessageAttachments from './AgentChatMessageAttachments.vue';
 import AgentChatActivity from './AgentChatActivity.vue';
 import AgentChatUserMessageText from './AgentChatUserMessageText.vue';
 import AgentChatRetryError from './AgentChatRetryError.vue';
 import AgentMarkdownChunk from './AgentMarkdownChunk.vue';
+import AgentReplyNotSentText from './chatMode/AgentReplyNotSentText.vue';
+import AgentSimulatedSlackMessage from './chatMode/AgentSimulatedSlackMessage.vue';
+import { isHeldWriteToolCall } from './chatMode/heldActions';
+import { parseSimulatedSlack, safeTestingVariants } from './chatMode/safeTestingVariants';
+import { playAllRunOf } from './chatMode/playAllScenarios';
 import AgentChatTaskSummary from './AgentChatTaskSummary.vue';
 import AiTypingIndicator from '@/features/ai/shared/components/AiTypingIndicator.vue';
 import AgentBudgetNoticeCard from './AgentBudgetNoticeCard.vue';
@@ -131,7 +137,16 @@ const slots = defineSlots<{
 	 * Content rendered directly below an assistant reply that executed tool calls (for example held actions).
 	 * `complete` is false while the reply can still get more tool calls.
 	 */
-	'after-reply'?: (props: { groupId: string; toolCalls: ToolCall[]; complete: boolean }) => unknown;
+	'after-reply'?: (props: {
+		groupId: string;
+		toolCalls: ToolCall[];
+		complete: boolean;
+		replyText: string;
+		/** Local design exploration: the channel the reply goes back to, when the turn came from one. */
+		replySource?: 'email' | 'slack';
+		/** The Slack channel of the thread the reply goes to. */
+		replyChannel?: string;
+	}) => unknown;
 	/**
 	 * The `references` of a user message, for example mentioned workflows. They
 	 * show before the files of the message, in the same group.
@@ -570,6 +585,77 @@ function getAssistantGroupContent(group: DisplayGroup): string {
 	return group.message.role === CHAT_MESSAGE_ROLE.ASSISTANT ? group.message.content : '';
 }
 
+/** Local design exploration: the reply marker shows only when a write of the reply was held. */
+function showsReplyNotSent(toolCalls: readonly ToolCall[] | undefined): boolean {
+	return (
+		props.testRun === true &&
+		safeTestingVariants.held === 'reply' &&
+		(toolCalls ?? []).some(isHeldWriteToolCall)
+	);
+}
+
+/**
+ * Local design exploration: the channel a reply goes back to. A turn that starts
+ * from a simulated email or Slack message replies there; a typed message replies
+ * in the test chat only.
+ */
+function incomingOf(groupId: string) {
+	const index = displayGroups.value.findIndex((group) => group.id === groupId);
+	if (index < 0) return null;
+	for (let i = index - 1; i >= 0; i--) {
+		const group = displayGroups.value[i];
+		if (group.kind !== DISPLAY_GROUP_KIND.MESSAGE || group.message.role !== CHAT_MESSAGE_ROLE.USER)
+			continue;
+		return parseSimulatedSlack(group.message.content);
+	}
+	return null;
+}
+
+/** "Simulated customer" or "Simulated teammate" in a Play all chat; empty elsewhere. */
+const simulatedUserLabel = computed(() => {
+	const run = playAllRunOf(props.sessionId);
+	if (!run) return '';
+	return i18n.baseText(
+		run.role === 'customer'
+			? 'agents.testRun.explore.playAll.simulated.customer'
+			: 'agents.testRun.explore.playAll.simulated.teammate',
+	);
+});
+
+function replySourceOf(groupId: string): 'email' | 'slack' | undefined {
+	const incoming = incomingOf(groupId);
+	return incoming ? (incoming.source ?? 'slack') : undefined;
+}
+
+function replyChannelOf(groupId: string): string | undefined {
+	const incoming = incomingOf(groupId);
+	return incoming && incoming.source !== 'email' ? incoming.channel : undefined;
+}
+
+/**
+ * Local design exploration (`st_held=card`): a reply that goes back to a channel
+ * is a held action, so it is the card's first row. Other replies stay in the chat.
+ */
+function replyMovesToCard(groupId: string, toolCalls: readonly ToolCall[] | undefined): boolean {
+	return (
+		props.testRun === true &&
+		safeTestingVariants.held === 'card' &&
+		replySourceOf(groupId) !== undefined &&
+		(toolCalls ?? []).some(isHeldWriteToolCall)
+	);
+}
+
+function simulatedSlackOf(content: string) {
+	// The container landing sends simulated messages too, whatever the Slack variant.
+	const shows =
+		safeTestingVariants.slack !== 'current' || safeTestingVariants.intro === 'container';
+	return shows ? parseSimulatedSlack(content) : null;
+}
+
+function userMessageText(content: string): string {
+	return parseSimulatedSlack(content)?.text ?? content;
+}
+
 function getAssistantRunContent(groupId: string): string {
 	const index = displayGroups.value.findIndex((group) => group.id === groupId);
 	if (index === -1) return '';
@@ -830,11 +916,16 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						@retry="emit('retry', $event)"
 					/>
 					<div
-						v-else-if="group.finalMessage?.content"
+						v-else-if="group.finalMessage?.content && !replyMovesToCard(group.id, group.toolCalls)"
 						:class="{ [$style.chatMessageError]: group.finalMessage.errorNotice }"
 						:data-testid="group.finalMessage.errorNotice ? 'agent-chat-error-notice' : undefined"
 					>
+						<AgentReplyNotSentText
+							v-if="showsReplyNotSent(group.toolCalls)"
+							:source="group.finalMessage.content"
+						/>
 						<AgentMarkdownChunk
+							v-else
 							:source="group.finalMessage.content"
 							:can-open-build="standaloneBuilder && canSendToAssistant"
 							@open-build="onBuildLink($event, group.finalMessage)"
@@ -867,6 +958,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 								@send-to-assistant="emit('sendToAssistant')"
 							>
 								<template v-if="group.finalMessage" #extra-actions>
+									<AgentChatExampleButton
+										v-if="testRun && projectId && agentId && sessionId"
+										:project-id="projectId"
+										:agent-id="agentId"
+										:session-id="sessionId"
+									/>
 									<slot
 										name="message-actions"
 										:message="group.finalMessage"
@@ -892,6 +989,9 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						:group-id="group.id"
 						:tool-calls="group.toolCalls"
 						:complete="isReplyComplete(group.id, group.toolCalls)"
+						:reply-text="group.finalMessage?.content ?? ''"
+						:reply-source="replySourceOf(group.id)"
+						:reply-channel="replyChannelOf(group.id)"
 					/>
 				</N8nChatMessage>
 			</div>
@@ -926,6 +1026,16 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 					data-testid="agent-chat-message-author"
 				>
 					{{ group.message.author.name }}
+				</N8nText>
+				<!-- Local design exploration: in a Play all chat, a simulated user wrote the user messages. -->
+				<N8nText
+					v-else-if="group.message.role === CHAT_MESSAGE_ROLE.USER && simulatedUserLabel"
+					size="xsmall"
+					color="text-light"
+					:class="$style.author"
+					data-testid="agent-chat-simulated-user-label"
+				>
+					{{ simulatedUserLabel }}
 				</N8nText>
 				<N8nChatMessage :role="group.message.role">
 					<AgentChatHostEvents :items="getGroupHostEventItems(group.id).start" />
@@ -990,7 +1100,11 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 						v-else-if="group.message.role === CHAT_MESSAGE_ROLE.USER && group.message.content"
 						:class="$style.chatMessage"
 					>
-						<AgentChatUserMessageText :text="group.message.content" />
+						<AgentSimulatedSlackMessage
+							v-if="simulatedSlackOf(group.message.content)"
+							:message="simulatedSlackOf(group.message.content)!"
+						/>
+						<AgentChatUserMessageText v-else :text="userMessageText(group.message.content)" />
 					</div>
 					<div
 						v-else-if="group.message.stopReport"
@@ -1039,13 +1153,22 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							:retry-disabled="retryDisabled"
 							@retry="emit('retry', $event)"
 						/>
-						<template v-for="item in getMessageRenderItems(group.message)" v-else :key="item.key">
+						<template
+							v-for="item in getMessageRenderItems(group.message)"
+							v-else-if="!replyMovesToCard(group.id, group.message.toolCalls)"
+							:key="item.key"
+						>
 							<div
 								v-if="item.type === 'text'"
 								:class="{ [$style.chatMessageError]: group.message.errorNotice }"
 								:data-testid="group.message.errorNotice ? 'agent-chat-error-notice' : undefined"
 							>
+								<AgentReplyNotSentText
+									v-if="showsReplyNotSent(group.message.toolCalls)"
+									:source="item.text"
+								/>
 								<AgentMarkdownChunk
+									v-else
 									:source="item.text"
 									:can-open-build="standaloneBuilder && canSendToAssistant"
 									@open-build="onBuildLink($event, group.message)"
@@ -1121,6 +1244,12 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 								@send-to-assistant="emit('sendToAssistant')"
 							>
 								<template #extra-actions>
+									<AgentChatExampleButton
+										v-if="testRun && projectId && agentId && sessionId"
+										:project-id="projectId"
+										:agent-id="agentId"
+										:session-id="sessionId"
+									/>
 									<slot
 										name="message-actions"
 										:message="group.message"
@@ -1158,6 +1287,9 @@ function setMemoryFooterOpen(groupId: string, open: boolean): void {
 							group.message.status !== CHAT_MESSAGE_STATUS.STREAMING &&
 							isReplyComplete(group.id, group.message.toolCalls)
 						"
+						:reply-text="group.message.content"
+						:reply-source="replySourceOf(group.id)"
+						:reply-channel="replyChannelOf(group.id)"
 					/>
 				</N8nChatMessage>
 			</div>

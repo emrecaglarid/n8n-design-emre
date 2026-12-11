@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentChatMode } from '@n8n/api-types';
-import { N8nIconButton, N8nTooltip, TOOLTIP_DELAY_MS } from '@n8n/design-system';
+import { N8nButton, N8nIconButton, N8nTooltip, TOOLTIP_DELAY_MS } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useStorage } from '@vueuse/core';
@@ -26,6 +26,7 @@ import type { BudgetAmountField } from '../utils/budget-config';
 import AgentTestChatPage from './AgentTestChatPage.vue';
 import AgentTestMoreMenu from './AgentTestMoreMenu.vue';
 import AgentSessionHistoryDropdown from './AgentSessionHistoryDropdown.vue';
+import { isPlayAllSession, playAllOpenRequest } from './chatMode/playAllScenarios';
 
 interface SessionOption {
 	id: string;
@@ -61,6 +62,8 @@ const props = withDefaults(
 		initialPrompt?: string;
 		showTestScenarios?: boolean;
 		canSendToAssistant?: boolean;
+		/** Local design exploration: the n8n Assistant can open, even before its setup. */
+		canOpenAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
 		canDeleteSession?: boolean;
 		beforeSend?: () => Promise<void> | void;
@@ -223,6 +226,16 @@ useKeybindings({
 	},
 });
 
+/** Local design exploration: a Play all tile asks for its chat; the dock opens it. */
+watch(playAllOpenRequest, (sessionId) => {
+	if (!sessionId) return;
+	playAllOpenRequest.value = null;
+	emit('session-select', sessionId);
+});
+
+/** In a chat that Play all started, the header leads back to the tiles. */
+const showsPlayAllBack = computed(() => isPlayAllSession(props.effectiveSessionId));
+
 defineExpose({ clearBudgetStops });
 </script>
 
@@ -246,7 +259,16 @@ defineExpose({ clearBudgetStops });
 	>
 		<div :class="[$style.dockInner, { [$style.fullpage]: layout === PreviewLayout.Fullpage }]">
 			<header :class="$style.header" data-testid="agent-preview-dock-header">
-				<div :class="$style.sessionHistory">
+				<N8nButton
+					v-if="showsPlayAllBack"
+					variant="ghost"
+					size="small"
+					icon="arrow-left"
+					:label="i18n.baseText('agents.testRun.explore.playAll.back')"
+					data-testid="agent-test-play-all-back"
+					@click="emit('new-session')"
+				/>
+				<div v-else :class="$style.sessionHistory">
 					<AgentSessionHistoryDropdown
 						:session-options="props.sessionOptions"
 						:can-delete-session="props.canDeleteSession"
@@ -350,6 +372,7 @@ defineExpose({ clearBudgetStops });
 				:initial-prompt="props.initialPrompt"
 				:show-test-scenarios="props.showTestScenarios"
 				:can-send-to-assistant="props.canSendToAssistant"
+				:can-open-assistant="props.canOpenAssistant"
 				:dismissed-fix-tool-call-ids="props.dismissedFixToolCallIds"
 				:before-send="props.beforeSend"
 				:before-generate="props.beforeGenerate"

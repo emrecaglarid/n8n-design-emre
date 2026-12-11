@@ -21,6 +21,8 @@ import { useAgentSessionsStore } from '../agentSessions.store';
 import { formatAgentUsage } from '../utils/agent-usage';
 import { useAgentSessionUsage } from '../composables/useAgentSessionUsage';
 import { useAgentExecutionUpdates } from '../composables/useAgentExecutionUpdates';
+import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
+import { playAllSetting } from './chatMode/playAllScenarios';
 import type { ThreadDetail } from '../composables/useAgentThreadsApi';
 import type { AgentUsageUpdate } from '../types';
 import { useAgentTelemetry, type AgentPreviewMoreOption } from '../composables/useAgentTelemetry';
@@ -37,6 +39,9 @@ const OPEN_IN_NEW_TAB = 'open-in-new-tab';
 const TOGGLE_FULL_WIDTH = 'toggle-full-width';
 const EXPORT_SESSION = 'export-session';
 const DELETE_SESSION = 'delete-session';
+/** Local design exploration: the opt-in Play all setting. Not a telemetry option. */
+const PLAY_ALL = 'play-all-scenarios';
+type MenuOption = AgentPreviewMoreOption | typeof PLAY_ALL;
 
 const props = withDefaults(
 	defineProps<{
@@ -74,7 +79,21 @@ const canLinkSession = computed(function canLinkSession() {
 	return props.hasSession && Boolean(props.effectiveSessionId);
 });
 
-const allMenuItems = computed<Array<DropdownMenuItemProps<AgentPreviewMoreOption>>>(() => [
+const safeTestingFlag = useAgentSafeTestingFlag();
+
+const allMenuItems = computed<Array<DropdownMenuItemProps<MenuOption>>>(() => [
+	...(safeTestingFlag.value
+		? ([
+				{
+					id: PLAY_ALL,
+					label: i18n.baseText('agents.testRun.explore.playAll.setting'),
+					icon: { type: 'icon', value: 'fast-forward' },
+					keepOpen: true,
+					checkbox: true,
+					checked: playAllSetting.value,
+				},
+			] satisfies Array<DropdownMenuItemProps<MenuOption>>)
+		: []),
 	{
 		id: COPY_LINK,
 		label: i18n.baseText('agents.builder.preview.more.copyLink' as BaseTextKey),
@@ -236,11 +255,17 @@ async function copyConversation() {
 	}
 }
 
-function selectMenuItem(itemId: AgentPreviewMoreOption) {
+function selectMenuItem(itemId: MenuOption) {
+	if (itemId === PLAY_ALL) {
+		playAllSetting.value = !playAllSetting.value;
+		return;
+	}
 	const item = menuItems.value.find((menuItem) => menuItem.id === itemId);
 	if (!item || item.disabled) return;
-	agentTelemetry.trackClickedPreviewMoreOption({ agentId: props.agentId, option: item.id });
-	dispatchMenuAction(item.id);
+	const id = item.id;
+	if (id === PLAY_ALL) return;
+	agentTelemetry.trackClickedPreviewMoreOption({ agentId: props.agentId, option: id });
+	dispatchMenuAction(id);
 }
 
 function dispatchMenuAction(itemId: AgentPreviewMoreOption) {
@@ -347,6 +372,15 @@ watch(
 				/>
 			</template>
 			<template #item-trailing="{ item }">
+				<N8nSwitch
+					v-if="item.id === PLAY_ALL"
+					:model-value="playAllSetting"
+					size="small"
+					tabindex="-1"
+					aria-hidden="true"
+					:class="$style.layoutSwitch"
+					data-testid="agent-test-play-all-setting"
+				/>
 				<N8nSwitch
 					v-if="item.id === TOGGLE_FULL_WIDTH"
 					:model-value="props.isFullWidth"

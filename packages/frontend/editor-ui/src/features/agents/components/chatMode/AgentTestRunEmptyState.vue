@@ -5,6 +5,13 @@ import { computed } from 'vue';
 
 import type { AgentJsonConfig } from '../../types';
 import AgentPersonalisationIcon from '../AgentPersonalisationIcon.vue';
+import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
+import {
+	DEFAULT_SIMULATED_SLACK,
+	encodeSimulatedSlack,
+	safeTestingVariants,
+	simulatedSlackDraft,
+} from './safeTestingVariants';
 
 const props = withDefaults(
 	defineProps<{
@@ -26,12 +33,38 @@ const i18n = useI18n();
 
 const resolvedName = computed(() => (props.agentConfig?.name || props.agentName || '').trim());
 
+const isNewIntro = computed(() => safeTestingVariants.intro === 'new');
+/** The container landing: only the avatar and the name here; the rest sits with the composer. */
+const isContainer = computed(() => safeTestingVariants.intro === 'container');
+
+const introLine = computed(() =>
+	i18n.baseText('agents.testRun.explore.intro', {
+		interpolate: { agentName: resolvedName.value || 'this agent' },
+	}),
+);
+
+const slackChipLabel = computed(() =>
+	i18n.baseText('agents.testRun.explore.slack.currentChip', {
+		interpolate: { channel: DEFAULT_SIMULATED_SLACK.channel },
+	}),
+);
+
+function sendSimulatedSlack() {
+	emit('select-prompt', encodeSimulatedSlack(DEFAULT_SIMULATED_SLACK));
+}
+
+function startSlackMode() {
+	simulatedSlackDraft.active = !simulatedSlackDraft.active;
+}
+
 const title = computed(() =>
-	resolvedName.value
-		? i18n.baseText('agents.testRun.holdReplay.emptyState.title', {
-				interpolate: { agentName: resolvedName.value },
-			})
-		: i18n.baseText('agents.testRun.holdReplay.emptyState.titleFallback'),
+	isNewIntro.value || isContainer.value
+		? resolvedName.value || i18n.baseText('agents.testRun.holdReplay.emptyState.titleFallback')
+		: resolvedName.value
+			? i18n.baseText('agents.testRun.holdReplay.emptyState.title', {
+					interpolate: { agentName: resolvedName.value },
+				})
+			: i18n.baseText('agents.testRun.holdReplay.emptyState.titleFallback'),
 );
 
 const chips = computed<string[]>(() => {
@@ -56,7 +89,11 @@ const chips = computed<string[]>(() => {
 			<N8nText tag="h3" step="xl" :class="$style.title" data-testid="agent-test-run-empty-title">
 				{{ title }}
 			</N8nText>
-			<ul :class="$style.bullets" data-testid="agent-test-run-empty-bullets">
+			<ul
+				v-if="!isNewIntro && !isContainer"
+				:class="$style.bullets"
+				data-testid="agent-test-run-empty-bullets"
+			>
 				<li :class="$style.bullet">
 					<span :class="$style.bulletIcon" aria-hidden="true">
 						<N8nIcon icon="check" :size="12" />
@@ -71,7 +108,15 @@ const chips = computed<string[]>(() => {
 				</li>
 			</ul>
 		</div>
-		<div v-if="chips.length > 0" :class="$style.chips" data-testid="agent-test-run-starter-chips">
+		<p v-if="isNewIntro" :class="$style.introLine" data-testid="agent-test-run-intro-line">
+			<N8nIcon icon="shield-check" :size="14" :class="$style.introIcon" />
+			<span>{{ introLine }}</span>
+		</p>
+		<div
+			v-if="chips.length > 0 && !isContainer"
+			:class="$style.chips"
+			data-testid="agent-test-run-starter-chips"
+		>
 			<button
 				v-for="(prompt, index) in chips"
 				:key="`${index}-${prompt}`"
@@ -81,6 +126,62 @@ const chips = computed<string[]>(() => {
 				@click="emit('select-prompt', prompt)"
 			>
 				{{ prompt }}
+			</button>
+			<!-- Today: the Slack starter looks like any other chip. -->
+			<button
+				v-if="safeTestingVariants.slack === 'current'"
+				type="button"
+				:class="$style.chip"
+				@click="emit('select-prompt', DEFAULT_SIMULATED_SLACK.text)"
+			>
+				{{ slackChipLabel }}
+			</button>
+			<!-- Direction B: a Slack chip that turns the composer into a simulated Slack message. -->
+			<button
+				v-if="safeTestingVariants.slack === 'mode'"
+				type="button"
+				:class="[
+					$style.chip,
+					$style.slackChip,
+					simulatedSlackDraft.active && $style.slackChipActive,
+				]"
+				:aria-pressed="simulatedSlackDraft.active"
+				@click="startSlackMode"
+			>
+				<AgentHeldActionIcon
+					:action="{ icon: 'message-square', nodeType: 'n8n-nodes-base.slack' }"
+					:size="12"
+				/>
+				{{ i18n.baseText('agents.testRun.explore.slack.modeChip') }}
+			</button>
+		</div>
+		<!-- Direction A: a separate row for simulated incoming messages, under the prompts. -->
+		<div
+			v-if="safeTestingVariants.slack === 'row' && !isContainer"
+			:class="$style.simulateRow"
+			data-testid="agent-test-run-simulate-row"
+		>
+			<span :class="$style.simulateLabel">
+				{{ i18n.baseText('agents.testRun.explore.slack.rowLabel') }}
+			</span>
+			<button type="button" :class="$style.simulateButton" @click="sendSimulatedSlack">
+				<AgentHeldActionIcon
+					:action="{ icon: 'message-square', nodeType: 'n8n-nodes-base.slack' }"
+					:size="14"
+				/>
+				<span :class="$style.simulateText">
+					<span :class="$style.simulateTitle">
+						{{
+							i18n.baseText('agents.testRun.explore.slack.rowTitle', {
+								interpolate: { channel: DEFAULT_SIMULATED_SLACK.channel },
+							})
+						}}
+					</span>
+					<span :class="$style.simulateHint">
+						{{ i18n.baseText('agents.testRun.explore.slack.rowHint') }}
+					</span>
+				</span>
+				<N8nIcon icon="arrow-right" :size="14" :class="$style.simulateArrow" />
 			</button>
 		</div>
 	</div>
@@ -160,6 +261,98 @@ const chips = computed<string[]>(() => {
 	height: var(--spacing--md);
 	border-radius: var(--radius--full);
 	background: var(--background--subtle);
+	color: var(--text-color--subtle);
+}
+
+.introLine {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--spacing--3xs);
+	margin: var(--spacing--md) 0 0;
+	color: var(--text-color);
+	font-size: var(--font-size--sm);
+	line-height: var(--line-height--md);
+	text-wrap: pretty;
+}
+
+.introIcon {
+	flex-shrink: 0;
+	margin-top: var(--spacing--5xs);
+	color: var(--color--success);
+}
+
+.introLine + .chips {
+	padding-top: var(--spacing--xs);
+}
+
+.slackChip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--spacing--4xs);
+	border-style: dashed;
+	border-color: var(--border-color--strong);
+}
+
+.slackChipActive {
+	border-style: solid;
+	border-color: var(--color--primary);
+	background: var(--background--active);
+}
+
+.simulateRow {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing--3xs);
+	margin-top: var(--spacing--sm);
+	padding-top: var(--spacing--xs);
+	border-top: var(--border);
+}
+
+.simulateLabel {
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--2xs);
+	font-weight: var(--font-weight--medium);
+}
+
+.simulateButton {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing--2xs);
+	padding: var(--spacing--2xs) var(--spacing--xs);
+	border: var(--border-width) dashed var(--border-color--strong);
+	border-radius: var(--radius--lg);
+	background: var(--background--surface);
+	color: var(--text-color);
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+
+	&:hover {
+		background: var(--background--hover);
+	}
+
+	@include focus.focus-visible-ring-offset;
+}
+
+.simulateText {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.simulateTitle {
+	font-size: var(--font-size--xs);
+	font-weight: var(--font-weight--medium);
+}
+
+.simulateHint {
+	color: var(--text-color--subtle);
+	font-size: var(--font-size--2xs);
+}
+
+.simulateArrow {
+	flex-shrink: 0;
 	color: var(--text-color--subtle);
 }
 

@@ -34,6 +34,8 @@ const props = withDefaults(
 		placeholder?: string;
 		composerHeight?: string;
 		canSendToAssistant?: boolean;
+		/** Local design exploration: the n8n Assistant can open, even before its setup. */
+		canOpenAssistant?: boolean;
 		dismissedFixToolCallIds?: string[];
 		beforeSend?: () => Promise<void> | void;
 		beforeGenerate?: () => Promise<void> | void;
@@ -145,6 +147,7 @@ defineExpose({ focusInput, getConversationMarkdown, clearBudgetStops });
 				:agent-status="deriveAgentStatus(agent)"
 				:connected-triggers="connectedTriggers"
 				:can-send-to-assistant="canSendToAssistant"
+				:can-open-assistant="canOpenAssistant"
 				:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 				:before-send="beforeSend"
 				:budget-cards="budgetCards"

@@ -8,6 +8,7 @@ import {
 	type AgentTestRunCommitResponse,
 } from '../../composables/useAgentApi';
 import type { AgentHeldAction } from './heldActions';
+import { isReplyActionId } from './heldCard/heldCardChanges';
 
 export interface UseAgentHeldActionsOptions {
 	projectId: Ref<string>;
@@ -94,15 +95,29 @@ export function useAgentHeldActions(options: UseAgentHeldActionsOptions) {
 		committingReplyId.value = replyId;
 		commitError.value = null;
 		try {
-			const response = await commitAgentTestRunActions(
-				rootStore.restApiContext,
-				targetProjectId,
-				targetAgentId,
-				{
-					testChatId,
-					actionIds: actions.map((action) => action.actionId),
-				},
-			);
+			// Local design exploration: a reply row has no held action on the server yet.
+			// Only the real actions go to the server; the reply row is marked done here.
+			const serverActions = actions.filter((action) => !isReplyActionId(action.actionId));
+			const serverResponse: AgentTestRunCommitResponse =
+				serverActions.length > 0
+					? await commitAgentTestRunActions(
+							rootStore.restApiContext,
+							targetProjectId,
+							targetAgentId,
+							{
+								testChatId,
+								actionIds: serverActions.map((action) => action.actionId),
+							},
+						)
+					: { committedAt: new Date().toISOString(), results: [] };
+			const response: AgentTestRunCommitResponse = {
+				...serverResponse,
+				results: actions.flatMap((action) =>
+					isReplyActionId(action.actionId)
+						? [{ actionId: action.actionId, toolName: action.toolName, status: 'done' as const }]
+						: serverResponse.results.filter((result) => result.actionId === action.actionId),
+				),
+			};
 			if (
 				activeRequest !== request ||
 				options.projectId.value !== targetProjectId ||

@@ -16,8 +16,10 @@ const props = withDefaults(
 		 * one and closes the dialog either way, so the caller shows any error (a toast).
 		 */
 		busy: boolean;
+		/** Local design exploration: the test chat calls it "New test chat". */
+		label?: string;
 	}>(),
-	{ requireConfirmation: true, disabled: false },
+	{ requireConfirmation: true, disabled: false, label: undefined },
 );
 
 const emit = defineEmits<{
@@ -87,7 +89,7 @@ function onConfirm() {
 			size="medium"
 			icon="message-circle-plus"
 			:disabled="props.disabled || isBusy"
-			:label="i18n.baseText('agents.testRun.reset.action')"
+			:label="props.label ?? i18n.baseText('agents.testRun.reset.action')"
 			data-testid="agent-new-test-run-button"
 			@click="onClick"
 		/>

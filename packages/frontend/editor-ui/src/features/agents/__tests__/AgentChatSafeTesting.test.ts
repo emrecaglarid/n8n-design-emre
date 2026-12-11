@@ -1,6 +1,7 @@
 import { createTestingPinia } from '@pinia/testing';
 import { fireEvent, waitFor, within } from '@testing-library/vue';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { safeTestingVariants } from '@/features/agents/components/chatMode/safeTestingVariants';
 import {
 	AGENT_SAFE_TESTING_FLAG,
 	type AgentPersistedMessageDto,
@@ -39,6 +40,8 @@ const renderChatPanel = createComponentRenderer(AgentChatPanel);
 
 describe('Safe testing labels, previews, reload persistence, and fresh test runs', () => {
 	beforeEach(() => {
+		// The design branch defaults to the container landing; these tests cover the current one.
+		safeTestingVariants.intro = 'current';
 		vi.clearAllMocks();
 		vi.mocked(getChatMessages).mockResolvedValue({
 			messages: [],

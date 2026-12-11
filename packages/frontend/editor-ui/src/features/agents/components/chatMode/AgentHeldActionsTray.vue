@@ -16,6 +16,8 @@ import type {
 	AgentTestRunCommitResult,
 } from '../../composables/useAgentApi';
 import AgentHeldActionIcon from './AgentHeldActionIcon.vue';
+import AgentNotSentBadge from './AgentNotSentBadge.vue';
+import { safeTestingVariants } from './safeTestingVariants';
 import {
 	formatCommitTime,
 	formatPreviewEntries,
@@ -43,6 +45,7 @@ const emit = defineEmits<{
 }>();
 
 const i18n = useI18n();
+const showNotSent = computed(() => safeTestingVariants.held !== 'current' && !props.committed);
 const expanded = ref(Boolean(props.committed));
 const expandedActionIds = ref<Record<string, boolean>>({});
 
@@ -170,7 +173,10 @@ function onRunClick() {
 					]"
 					data-testid="agent-held-actions-toggle"
 				>
-					<template v-if="props.committed" #prefix>
+					<template v-if="showNotSent" #prefix>
+						<AgentNotSentBadge />
+					</template>
+					<template v-else-if="props.committed" #prefix>
 						<N8nIcon
 							v-if="commitOutcome === 'done'"
 							icon="check"
@@ -247,8 +253,9 @@ function onRunClick() {
 										</template>
 										<span :class="$style.itemLabel">{{ heldActionRowLabel(action) }}</span>
 										<template #suffix>
+											<AgentNotSentBadge v-if="showNotSent" size="xsmall" />
 											<span
-												v-if="actionStatus(action.actionId) === 'failed'"
+												v-else-if="actionStatus(action.actionId) === 'failed'"
 												:class="$style.failedTag"
 												data-testid="agent-held-action-failed"
 											>
