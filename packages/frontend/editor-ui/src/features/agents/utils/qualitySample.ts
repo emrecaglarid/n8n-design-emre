@@ -6,7 +6,6 @@
  */
 import type { AgentRunEvent } from '@/features/agents/components/runs/agentRunTile.types';
 
-import type { HistoryResult } from './comparison-format';
 import { shortCaseTitle } from './case-title';
 
 export type ComparisonDecision = 'used' | 'kept' | 'undecided';
@@ -120,6 +119,9 @@ export interface SampleModel {
 }
 
 /** The model the agent runs now. Its numbers are the newest check. */
+/** GYM FAKE: the model the agent launched with. Backend ask: the model of each check. */
+export const SAMPLE_LAUNCH_MODEL = { id: 'gpt-5.2', model: 'openai/gpt-5.2' };
+
 export const SAMPLE_NOW_MODEL = {
 	id: 'gpt-5.4',
 	model: 'openai/gpt-5.4',
@@ -183,39 +185,6 @@ export const SAMPLE_NEED_FAILURE: QualityFailure = {
 	threadId: 'sample-webhooks',
 	comparisonId: 'sample-check',
 };
-
-export type QualityHistoryType = 'model' | 'published';
-export type QualityHistoryResult = HistoryResult;
-export type QualityHistoryStatus = 'pending' | 'used' | 'discarded' | 'saved';
-
-export interface QualityHistoryEntry {
-	id: string;
-	/** Local calendar date. */
-	at: string;
-	type: QualityHistoryType;
-	/** The model of a model swap: its row opens the model's page. */
-	model?: string;
-	result?: QualityHistoryResult;
-	status?: QualityHistoryStatus;
-	/** The builder applied it. */
-	applied?: boolean;
-}
-
-/**
- * GYM FAKE: the history of changes. Backend ask: the history of changes, with the result of each
- * and what the builder did.
- */
-export const SAMPLE_HISTORY: QualityHistoryEntry[] = [
-	{
-		id: 'today-model',
-		at: daysAgo(0),
-		type: 'model',
-		model: 'gpt-5.4-mini',
-		result: 'lowerCost',
-		status: 'pending',
-	},
-	{ id: 'published', at: '2026-11-12', type: 'published' },
-];
 
 /** One example conversation of the checks, as it runs now. */
 export interface SampleExample {

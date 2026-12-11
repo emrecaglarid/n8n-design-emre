@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * The agent's Improve tab. Top to bottom: the models as rows with the metrics as columns (At
- * launch, now, our suggestion, and the models you tried), one callout about the selected row, and
- * the history of changes. A model's name opens its own page in the tab, from the `change` query.
+ * The agent's Improve tab: the models as rows with the metrics as columns. At launch and now come
+ * first, then the suggestions on a light tint (our suggestion, and the models you tried). The selected
+ * suggestion carries Apply to draft in its row. A model opens its own page in the tab, from the
+ * `change` query.
  * A saved comparison opens from the `comparison` query; `from` says where the builder came from.
  *
  * GYM FAKE: every number comes from `utils/qualitySample.ts`, the same on any instance. A model you
@@ -10,15 +11,11 @@
  * `?suggestions=none` pick the other states of the tab, for reviews and screenshots.
  */
 import { useToast } from '@n8n/composables/useToast';
-import { N8nText } from '@n8n/design-system';
 import { useI18n } from '@n8n/i18n';
 import { useNow } from '@vueuse/core';
 import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { convertToDisplayDate } from '@/app/utils/formatters/dateFormatter';
-import { useAgentQualityLocalStore } from '@/features/agents/agentQualityLocal.store';
-import AgentPanelHeader from '@/features/agents/components/AgentPanelHeader.vue';
 import AgentModelComparisonReport from '@/features/agents/components/AgentModelComparisonReport.vue';
 import AgentQualityLanding from '@/features/agents/components/quality/AgentQualityLanding.vue';
 import AgentQualityChangeDetail from '@/features/agents/components/quality/AgentQualityChangeDetail.vue';
@@ -41,23 +38,20 @@ import {
 	landingPanelState,
 	metricWinners,
 	modelCells,
-	relativeDay,
 	switchParts,
 	type LandingMetricId,
 	type ModelCell,
 	type ModelNumbers,
-	type SwitchPart,
 } from '@/features/agents/utils/quality-landing';
 import {
 	SAMPLE_EXAMPLES,
-	SAMPLE_HISTORY,
+	SAMPLE_LAUNCH_MODEL,
 	SAMPLE_MODELS,
 	SAMPLE_NEED_FAILURE,
 	SAMPLE_NOW_MODEL,
 	sampleModel,
 	sampleReplaySteps,
 	sampleTranscript,
-	type QualityHistoryEntry,
 	type SampleModel,
 } from '@/features/agents/utils/qualitySample';
 import { normalizeReasoningForModelChange } from '@/features/agents/utils/reasoning';
@@ -76,7 +70,6 @@ const i18n = useI18n();
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
-const local = useAgentQualityLocalStore();
 const quality = useAgentQuality();
 const tries = useTryChange(() => props.agentId);
 const sidePane = useAgentRunSidePane();
@@ -306,11 +299,24 @@ const winners = computed(() =>
 	]),
 );
 
-function winsOf(id: string): string | undefined {
-	const wins = winners.value[id];
-	return wins?.length
-		? wins.map((metric) => i18n.baseText(WIN_KEYS[metric])).join(', ')
-		: undefined;
+/** "Cheapest and fastest": the first word as it is, the others in lower case. */
+function joinLabels(parts: string[]): string {
+	const words = parts.map((part, index) =>
+		index === 0 ? part : part.charAt(0).toLocaleLowerCase() + part.slice(1),
+	);
+	if (words.length < 2) return words[0] ?? '';
+	return i18n.baseText('agentQuality.models.label.and', {
+		interpolate: { list: words.slice(0, -1).join(', '), last: words[words.length - 1] },
+	});
+}
+
+/** The role of a suggestion row: what it wins, after "Suggested" for our suggestion. */
+function labelOf(id: string, suggested: boolean): string | undefined {
+	const parts = [
+		...(suggested ? [i18n.baseText('agentQuality.landing.suggested')] : []),
+		...(winners.value[id] ?? []).map((metric) => i18n.baseText(WIN_KEYS[metric])),
+	];
+	return parts.length ? joinLabels(parts) : undefined;
 }
 
 /** The cells of now. In the "Needs you" state, its goals say how many stopped today. */
@@ -326,16 +332,18 @@ const rows = computed<ModelTableRow[]>(() => {
 	const list: ModelTableRow[] = [
 		{
 			id: LAUNCH_ID,
+			group: 'baseline',
 			kind: 'launch',
-			name: i18n.baseText('agentQuality.landing.atLaunch'),
+			label: i18n.baseText('agentQuality.landing.atLaunch'),
+			model: SAMPLE_LAUNCH_MODEL.id,
 			cells: modelCells(launchNumbers),
 		},
 		{
 			id: NOW_ID,
+			group: 'baseline',
 			kind: 'now',
-			name: SAMPLE_NOW_MODEL.id,
-			tag: i18n.baseText('agentQuality.landing.now'),
-			wins: winsOf(NOW_ID),
+			label: i18n.baseText('agentQuality.landing.now'),
+			model: SAMPLE_NOW_MODEL.id,
 			cells: nowCells.value,
 		},
 	];
@@ -343,21 +351,24 @@ const rows = computed<ModelTableRow[]>(() => {
 	if (suggested) {
 		list.push({
 			id: suggested.id,
+			group: 'suggestions',
 			kind: 'model',
-			name: suggested.id,
-			tag: i18n.baseText('agentQuality.landing.suggested'),
-			wins: winsOf(suggested.id),
+			label: labelOf(suggested.id, true) ?? suggested.id,
+			model: suggested.id,
 			cells: modelCells(numbersOf(suggested), nowNumbers.value),
 			openable: true,
 		});
 	}
 	for (const own of tried.value) {
 		const done = own.done.value;
+		const label = done ? labelOf(own.model.id, false) : undefined;
 		list.push({
 			id: own.model.id,
+			group: 'suggestions',
 			kind: 'model',
-			name: own.model.id,
-			wins: done ? winsOf(own.model.id) : undefined,
+			// A model with no win names itself, with nothing under it.
+			label: label ?? own.model.id,
+			model: label ? own.model.id : undefined,
 			cells: done ? modelCells(numbersOf(own.model), nowNumbers.value) : [],
 			openable: done,
 			removable: true,
@@ -384,7 +395,7 @@ const rows = computed<ModelTableRow[]>(() => {
 });
 
 // ---------------------------------------------------------------------------
-// The selected row and its callout
+// The selected row
 // ---------------------------------------------------------------------------
 
 /** The row you picked. Until then, our suggestion, or now when there is none. */
@@ -400,66 +411,6 @@ function select(id: string) {
 
 const switchTitle = (model: string) =>
 	i18n.baseText('agentQuality.landing.row.model', { interpolate: { model } });
-
-function partText(part: SwitchPart): string {
-	const { delta } = part;
-	if (part.kind === 'goals') {
-		if (delta.kind !== 'goals') return i18n.baseText('agentQuality.models.part.sameGoals');
-		return i18n.baseText(
-			delta.direction === 'more'
-				? 'agentQuality.models.part.moreGoals'
-				: 'agentQuality.models.part.fewerGoals',
-			{ adjustToNumber: delta.count, interpolate: { count: String(delta.count) } },
-		);
-	}
-	if (delta.kind !== 'percent') {
-		return i18n.baseText(
-			part.kind === 'cost'
-				? 'agentQuality.models.part.sameCost'
-				: 'agentQuality.models.part.sameTime',
-		);
-	}
-	const percent = { interpolate: { percent: String(delta.percent) } };
-	if (part.kind === 'cost') {
-		return i18n.baseText(
-			delta.direction === 'down'
-				? 'agentQuality.models.part.cheaper'
-				: 'agentQuality.models.part.pricier',
-			percent,
-		);
-	}
-	return i18n.baseText(
-		delta.direction === 'down'
-			? 'agentQuality.models.part.faster'
-			: 'agentQuality.models.part.slower',
-		percent,
-	);
-}
-
-/** "81% cheaper, same goals on your examples". */
-function switchSentence(model: SampleModel): string | undefined {
-	const parts = switchParts(modelCells(numbersOf(model), nowNumbers.value));
-	if (!parts) return undefined;
-	const text = i18n.baseText('agentQuality.models.summary', {
-		interpolate: { first: partText(parts[0]), second: partText(parts[1]) },
-	});
-	return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-const calloutTitle = computed(() => {
-	if (selectedModel.value) return switchTitle(selectedModel.value.id);
-	if (needsYou.value) {
-		return i18n.baseText('agentQuality.landing.needsYouLine', {
-			interpolate: { title: SAMPLE_NEED_FAILURE.title },
-		});
-	}
-	return i18n.baseText('agentQuality.models.keep', { interpolate: { model: SAMPLE_NOW_MODEL.id } });
-});
-
-const calloutText = computed(() => {
-	if (selectedModel.value) return switchSentence(selectedModel.value);
-	return needsYou.value ? undefined : i18n.baseText('agentQuality.models.keepLine');
-});
 
 function openConversation() {
 	sidePane.open({
@@ -583,92 +534,6 @@ const openChange = computed(() => {
 		spread: model.spread,
 	};
 });
-
-// ---------------------------------------------------------------------------
-// History
-// ---------------------------------------------------------------------------
-
-const TYPE_KEYS = {
-	model: 'agentQuality.landing.history.type.model',
-	published: 'agentQuality.landing.history.published',
-} as const;
-
-const RESULTS = {
-	lowerCost: { key: 'agentQuality.landing.history.result.lowerCost', tone: 'better' },
-	higherGoals: { key: 'agentQuality.landing.history.result.higherGoals', tone: 'better' },
-	faster: { key: 'agentQuality.landing.history.result.faster', tone: 'better' },
-	lowerGoals: { key: 'agentQuality.landing.history.result.lowerGoals', tone: 'worse' },
-	noChange: { key: 'agentQuality.landing.history.result.noChange', tone: 'same' },
-} as const;
-
-const STATUS_KEYS = {
-	used: 'agentQuality.landing.status.used',
-	kept: 'agentQuality.landing.status.kept',
-	discarded: 'agentQuality.landing.status.discarded',
-	saved: 'agentQuality.landing.status.saved',
-} as const;
-
-/** Applied models first: they are the newest, and they are the builder's own. */
-const history = computed<QualityHistoryEntry[]>(() => [
-	...tries.saved.value.map((entry) => ({
-		id: entry.id,
-		at: entry.at,
-		type: 'model' as const,
-		model: entry.model,
-		result: entry.result,
-		status: 'used' as const,
-		applied: true,
-	})),
-	// A suggestion that waits for you is in the rows, so it is not in the history. It also leaves
-	// the list once it is decided: the applied row above replaces it.
-	...SAMPLE_HISTORY.filter(
-		(entry) =>
-			entry.status !== 'pending' ||
-			(state.value !== 'suggestion' &&
-				(!entry.model || local.decisionFor(entry.model) === 'undecided')),
-	),
-]);
-
-function dateText(at: string): string {
-	const day = relativeDay(at);
-	if (day.kind === 'today') return i18n.baseText('agentQuality.landing.history.today');
-	if (day.kind === 'yesterday') return i18n.baseText('agentQuality.landing.history.yesterday');
-	if (day.kind === 'daysAgo') {
-		return i18n.baseText('agentQuality.landing.history.daysAgo', {
-			interpolate: { count: String(day.days) },
-		});
-	}
-	return convertToDisplayDate(at).date;
-}
-
-function detailText(entry: QualityHistoryEntry): string {
-	if (!entry.model) return '';
-	return i18n.baseText(
-		entry.applied ? 'agentQuality.landing.history.switched' : 'agentQuality.landing.history.trying',
-		{ interpolate: { model: entry.model } },
-	);
-}
-
-/** A waiting change: kept while all is good, still testing while an example needs you. */
-function statusText(entry: QualityHistoryEntry): string {
-	if (!entry.status) return '';
-	if (entry.status === 'pending') {
-		if (state.value === 'good') return i18n.baseText(STATUS_KEYS.kept);
-		return i18n.baseText(
-			state.value === 'suggestion'
-				? 'agentQuality.landing.status.waiting'
-				: 'agentQuality.landing.status.testing',
-		);
-	}
-	return i18n.baseText(STATUS_KEYS[entry.status]);
-}
-
-/** A model swap opens the model's page. */
-const canOpen = (entry: QualityHistoryEntry) => Boolean(sampleModel(entry.model));
-
-function openRow(entry: QualityHistoryEntry) {
-	if (canOpen(entry) && entry.model) void setChange(entry.model);
-}
 </script>
 
 <template>
@@ -702,9 +567,6 @@ function openRow(entry: QualityHistoryEntry) {
 			<AgentQualityLanding
 				:rows="rows"
 				:selected-id="shownSelectedId"
-				:callout-title="calloutTitle"
-				:callout-text="calloutText"
-				:can-apply="Boolean(selectedModel)"
 				:try-options="tryOptions"
 				:needs-you="needsYou && !selectedModel"
 				@select="select"
@@ -714,58 +576,6 @@ function openRow(entry: QualityHistoryEntry) {
 				@try-model="tryModel"
 				@open-conversation="openConversation"
 			/>
-
-			<!-- A new section: a title, then a plain list in the style of the Sessions list. -->
-			<section :class="$style.past" aria-labelledby="agent-quality-history-title">
-				<AgentPanelHeader
-					header-id="agent-quality-history-title"
-					:title="i18n.baseText('agentQuality.landing.history')"
-				/>
-				<ul :class="$style.history" data-test-id="agent-quality-history">
-					<li
-						v-for="entry in history"
-						:key="entry.id"
-						:class="[$style.historyRow, { [$style.clickable]: canOpen(entry) }]"
-						:data-type="entry.type"
-						data-test-id="agent-quality-history-row"
-					>
-						<component
-							:is="canOpen(entry) ? 'button' : 'span'"
-							:type="canOpen(entry) ? 'button' : undefined"
-							:class="[$style.change, { [$style.changeButton]: canOpen(entry) }]"
-							@click="openRow(entry)"
-						>
-							<N8nText
-								step="sm"
-								color="text-dark"
-								:bold="entry.type !== 'published'"
-								:class="$style.noShrink"
-								>{{ i18n.baseText(TYPE_KEYS[entry.type]) }}</N8nText
-							>
-							<N8nText
-								v-if="entry.type !== 'published'"
-								step="sm"
-								color="text-light"
-								:class="$style.detail"
-								>{{ detailText(entry) }}</N8nText
-							>
-						</component>
-						<N8nText
-							step="sm"
-							:class="[$style.end, entry.result && $style[RESULTS[entry.result].tone]]"
-							:data-tone="entry.result ? RESULTS[entry.result].tone : undefined"
-							data-test-id="agent-quality-history-result"
-							>{{ entry.result ? i18n.baseText(RESULTS[entry.result].key) : '' }}</N8nText
-						>
-						<N8nText step="sm" color="text-light" :class="$style.end">{{
-							statusText(entry)
-						}}</N8nText>
-						<N8nText step="sm" bold color="text-light" :class="[$style.end, $style.date]">{{
-							dateText(entry.at)
-						}}</N8nText>
-					</li>
-				</ul>
-			</section>
 		</div>
 	</div>
 </template>
@@ -778,112 +588,5 @@ function openRow(entry: QualityHistoryEntry) {
 	flex-direction: column;
 	gap: var(--spacing--lg);
 	width: 100%;
-}
-
-// The DS success text token: 4.5:1 or more on the surface in light and dark.
-.better {
-	color: var(--text-color--success);
-}
-
-.worse {
-	color: var(--text-color--danger);
-}
-
-.same {
-	color: var(--text-color--subtle);
-}
-
-// About 40px from the callout to the title (the 24px gap of the tab, and 16px more), so it reads
-// as a new section. The title sits 16px over its card, as in a panel.
-.past {
-	display: flex;
-	flex-direction: column;
-	gap: var(--spacing--sm);
-	margin-top: var(--spacing--sm);
-}
-
-// The list of the Sessions tab (AgentSessionsListView, AgentSessionListItem): a white card with an
-// outline and a 2px inset, 48px rows with the radius of the card inside it, no dividers, and a
-// muted bold date. The rows share one grid, so the result, the status and the date line up.
-.history {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) repeat(3, max-content);
-	margin: 0;
-	padding: var(--spacing--5xs);
-	list-style: none;
-	border-radius: calc(var(--radius) + var(--spacing--5xs));
-	outline: var(--border);
-	background-color: var(--background--surface);
-	box-shadow: var(--shadow--xs);
-}
-
-.historyRow {
-	position: relative;
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	align-items: center;
-	column-gap: var(--spacing--sm);
-	height: var(--height--2xl);
-	padding-inline: var(--spacing--xs);
-	border: var(--border-width) solid transparent;
-	border-radius: var(--radius);
-}
-
-// The type, then what changed, on one line. The detail truncates first.
-.change {
-	display: flex;
-	align-items: baseline;
-	gap: var(--spacing--2xs);
-	min-width: 0;
-}
-
-.noShrink {
-	flex-shrink: 0;
-}
-
-.detail {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.end {
-	white-space: nowrap;
-}
-
-.date {
-	min-width: 5rem;
-	text-align: end;
-	font-variant-numeric: tabular-nums;
-}
-
-// A row that opens: the button covers the row, as the link of a session row does.
-.changeButton {
-	padding: 0;
-	border: none;
-	background: none;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-	outline: 0;
-
-	&::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		border-radius: inherit;
-	}
-}
-
-.clickable {
-	&:hover {
-		background-color: var(--background--hover);
-	}
-
-	&:has(.changeButton:focus-visible) {
-		outline: var(--focus--border-width) solid var(--focus--border-color);
-	}
 }
 </style>

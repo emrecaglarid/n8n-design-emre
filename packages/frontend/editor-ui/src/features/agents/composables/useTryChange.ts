@@ -1,6 +1,7 @@
 import { useStorage } from '@vueuse/core';
 
-import { daysAgo, type QualityHistoryResult } from '@/features/agents/utils/qualitySample';
+import type { HistoryResult } from '@/features/agents/utils/comparison-format';
+import { daysAgo } from '@/features/agents/utils/qualitySample';
 
 /** What a try changes. Only a model swap runs today. */
 export type TryChangeType = 'model';
@@ -15,7 +16,7 @@ export interface SavedTry {
 	model: string;
 	/** The report or the sample model that the change came from. */
 	sourceReportId: string;
-	result: QualityHistoryResult;
+	result: HistoryResult;
 }
 
 export type AppliedTry = Omit<SavedTry, 'id' | 'at'>;

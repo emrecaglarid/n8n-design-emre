@@ -303,7 +303,6 @@ onBeforeUnmount(() => {
 					<span role="columnheader" :class="[$style.head, $style.withHead]">
 						<N8nText step="xs" bold color="text-dark">{{ modelTo }}</N8nText>
 					</span>
-					<span :class="$style.head" aria-hidden="true" />
 				</div>
 				<template v-for="example in rows" :key="example.id">
 					<div
@@ -386,40 +385,40 @@ onBeforeUnmount(() => {
 									</span>
 								</span>
 							</span>
-						</span>
-						<span role="cell" :class="[$style.cell, $style.actions]">
-							<N8nButton
-								variant="outline"
-								size="small"
-								:aria-label="
-									i18n.baseText('agentQuality.detail.viewLabel', {
-										interpolate: { name: example.title },
-									})
-								"
-								data-test-id="agent-quality-detail-view"
-								@click="view(example)"
-								>{{ i18n.baseText('agentQuality.detail.view') }}</N8nButton
-							>
-							<N8nButton
-								variant="outline"
-								size="small"
-								:icon="example.lane ? 'square' : 'play'"
-								:aria-label="
-									i18n.baseText(
-										example.lane
-											? 'agentQuality.detail.stopLabel'
-											: 'agentQuality.detail.replayLabel',
-										{ interpolate: { name: example.title } },
-									)
-								"
-								data-test-id="agent-quality-detail-replay"
-								@click="toggleReplay(example)"
-								>{{
-									i18n.baseText(
-										example.lane ? 'agentQuality.detail.stop' : 'agentQuality.detail.replay',
-									)
-								}}</N8nButton
-							>
+							<span :class="$style.actions">
+								<N8nButton
+									variant="outline"
+									size="small"
+									:aria-label="
+										i18n.baseText('agentQuality.detail.viewLabel', {
+											interpolate: { name: example.title },
+										})
+									"
+									data-test-id="agent-quality-detail-view"
+									@click="view(example)"
+									>{{ i18n.baseText('agentQuality.detail.view') }}</N8nButton
+								>
+								<N8nButton
+									variant="outline"
+									size="small"
+									:icon="example.lane ? 'square' : 'play'"
+									:aria-label="
+										i18n.baseText(
+											example.lane
+												? 'agentQuality.detail.stopLabel'
+												: 'agentQuality.detail.replayLabel',
+											{ interpolate: { name: example.title } },
+										)
+									"
+									data-test-id="agent-quality-detail-replay"
+									@click="toggleReplay(example)"
+									>{{
+										i18n.baseText(
+											example.lane ? 'agentQuality.detail.stop' : 'agentQuality.detail.replay',
+										)
+									}}</N8nButton
+								>
+							</span>
 						</span>
 					</div>
 				</template>
@@ -433,8 +432,8 @@ $row-line: var(--border-width) solid var(--border-color--subtle);
 
 // The breadcrumb on the page background, then one white card for each section, evenly spaced.
 .page {
-	// The example, then Now and the model at the same width, then the actions.
-	--quality-detail--columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 10rem;
+	// The example name, then Now (one third) and the model with its buttons (two thirds).
+	--quality-detail--columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 2fr);
 
 	display: flex;
 	flex-direction: column;
@@ -614,15 +613,17 @@ $row-line: var(--border-width) solid var(--border-color--subtle);
 	visibility: hidden;
 }
 
-// View and Replay, side by side, after the band.
+// View and Replay, side by side at the end of the model column, inside the band.
 .actions {
+	display: flex;
+	flex-shrink: 0;
 	align-items: flex-start;
-	justify-content: flex-end;
 	gap: var(--spacing--4xs);
-	padding-inline: var(--spacing--2xs) var(--spacing--xs);
+	padding-inline-end: var(--spacing--2xs);
 }
 
-// The band behind the model column, so Now and the model read as two equal columns.
+// The band behind the whole model column, its buttons too. The model takes two thirds of the room
+// after the example name, and now one third.
 .band {
 	position: absolute;
 	z-index: -1;
