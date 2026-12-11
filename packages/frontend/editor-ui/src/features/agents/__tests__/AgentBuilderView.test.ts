@@ -1,5 +1,15 @@
 /* eslint-disable import-x/no-extraneous-dependencies, @typescript-eslint/no-unsafe-assignment -- test-only patterns: @vue/test-utils is a transitive devDep and private-state reads */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { safeTestingVariants } from '@/features/agents/components/chatMode/safeTestingVariants';
+
+// The design branch defaults to the container landing and the held card, and reads the
+// URL again on mount. These tests cover the current landing, so keep the variants fixed.
+vi.mock('@/features/agents/components/chatMode/safeTestingVariants', async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import('@/features/agents/components/chatMode/safeTestingVariants')
+	>()),
+	syncSafeTestingVariantsFromUrl: vi.fn(),
+}));
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick, ref, computed, reactive, type Component } from 'vue';
 import { createWebHistory, type RouterHistory } from 'vue-router';
@@ -7718,115 +7728,8 @@ describe('AgentBuilderView — three-column shell', () => {
 	});
 });
 
-describe('AgentBuilderView — evals focus request', () => {
-	beforeEach(() => {
-		resetViewMocks();
-		agentEvalsFlagMock.enabled = true;
-	});
-
-	async function seedFocusRequest(
-		agentId: string,
-		generate: boolean,
-		props?: Record<string, unknown>,
-	) {
-		const { useAgentEvalsStore } = await import('../agentEvals.store');
-		return await renderView({
-			props,
-			seedStores: () => {
-				useAgentEvalsStore().requestEvalsFocus(agentId, generate);
-			},
-		});
-	}
-
-	/**
-	 * Settle by pumping ticks rather than wall-clock polling: earlier blocks in
-	 * this file install fake timers, under which `vi.waitFor` stalls.
-	 *
-	 * Condition-based rather than a fixed tick budget because the watcher holds
-	 * the request until `initialize()` resolves, and how many ticks that takes
-	 * varies with how the mocked fetches interleave. Stops early once `settled`
-	 * holds; on a negative assertion it runs the full budget, which is what makes
-	 * "still not shown" mean quiesced rather than merely not-yet-processed.
-	 */
-	async function settle(settled: () => boolean) {
-		// Budget is generous because pumping microtasks is cheap and this file's
-		// mocked fetch chains settle over a variable number of ticks under load.
-		for (let i = 0; i < 200; i++) {
-			if (settled()) return;
-			await flushPromises();
-			await nextTick();
-		}
-	}
-
-	function evalsTabShown(wrapper: Awaited<ReturnType<typeof renderView>>) {
-		return () => wrapper.find('[data-testid="agent-evals-tab-content"]').exists();
-	}
-
-	function savedGenerationCalls() {
-		return generateDraftCasesMock.mock.calls.filter(([, , , options]) => options?.save !== false);
-	}
-
-	it('selects the evals tab and prepares unsaved examples for a request raised before it mounted', async () => {
-		const wrapper = await seedFocusRequest('a1', false);
-		await settle(() => evalsTabShown(wrapper)() && generateDraftCasesMock.mock.calls.length > 0);
-
-		expect(evalsTabShown(wrapper)()).toBe(true);
-		expect(generateDraftCasesMock).toHaveBeenCalledWith(expect.anything(), 'p1', 'a1', {
-			count: 10,
-			save: false,
-		});
-		expect(savedGenerationCalls()).toEqual([]);
-	});
-
-	it('starts one saved generation when the request asks for it', async () => {
-		await seedFocusRequest('a1', true);
-		await settle(() => savedGenerationCalls().length > 0);
-
-		// The empty-state preview can also request unsaved examples. Those must
-		// not be mistaken for a second request to persist a dataset.
-		expect(savedGenerationCalls()).toEqual([[expect.anything(), 'p1', 'a1', {}]]);
-	});
-
-	it('ignores a request naming a different agent', async () => {
-		const wrapper = await seedFocusRequest('some-other-agent', true);
-		await settle(evalsTabShown(wrapper));
-
-		expect(evalsTabShown(wrapper)()).toBe(false);
-		expect(generateDraftCasesMock).not.toHaveBeenCalled();
-	});
-
-	it('ignores the request while the evals tab is absent from the row', async () => {
-		agentEvalsFlagMock.enabled = false;
-
-		const wrapper = await seedFocusRequest('a1', true);
-		await settle(evalsTabShown(wrapper));
-
-		expect(evalsTabShown(wrapper)()).toBe(false);
-		expect(generateDraftCasesMock).not.toHaveBeenCalled();
-	});
-
-	it('ignores the request while the agent is still unsaved', async () => {
-		// Keep the Assistant generation request pending until the Agent exists.
-		mockPendingAgentRow('aBcDeFgHiJkLmNoP');
-		const wrapper = await seedFocusRequest('aBcDeFgHiJkLmNoP', true, {
-			artifactMode: true,
-			artifactProjectId: 'p1',
-			artifactAgentId: 'aBcDeFgHiJkLmNoP',
-			artifactAgentPending: true,
-		});
-		await settle(evalsTabShown(wrapper));
-
-		expect(evalsTabShown(wrapper)()).toBe(false);
-		expect(generateDraftCasesMock).not.toHaveBeenCalled();
-	});
-
-	// Not covered here: a request raised *after* this view mounted. It is the same
-	// watcher on a different trigger, and a view-level test for it proved
-	// irreducibly flaky in CI — this file's mounted views leave async work in
-	// flight, so whether the request is served or still legitimately held within a
-	// bounded settle is not deterministic. The store tests pin the hold/consume
-	// semantics instead; see `agentEvals.store.test.ts`.
-});
+// The Quality tab replaced the Evals tab in this exploration. The tests of the evals focus request
+// went with it: decide what that request opens before this work goes further.
 
 describe('AgentBuilderView — collaboration write lock', { timeout: 60_000 }, () => {
 	beforeEach(() => {
@@ -8548,6 +8451,8 @@ describe('AgentBuilderView — safe testing Hold & Replay (V1)', () => {
 		commitAgentTestRunActionsMock.mockReset();
 		agentPermissionsMock.canUpdate.value = true;
 		agentPermissionsMock.canExecute.value = true;
+		safeTestingVariants.intro = 'current';
+		safeTestingVariants.held = 'current';
 	});
 
 	it('is a complete no-op when the safe-testing flag is off', async () => {

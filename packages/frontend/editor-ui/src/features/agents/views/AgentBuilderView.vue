@@ -176,12 +176,22 @@ import type { SetupTask } from '../components/AgentSetupTasks/agentSetupTasks.re
 import AgentTestHeader from '../components/AgentTestHeader.vue';
 import AgentTestChatPage from '../components/AgentTestChatPage.vue';
 import AgentTestDock from '../components/AgentTestDock.vue';
+import AgentRunSidePane from '../components/AgentRunSidePane.vue';
+import { useAgentRunSidePane } from '../composables/useAgentRunSidePane';
+import AgentHeldCardSimulatedReply from '../components/chatMode/heldCard/AgentHeldCardSimulatedReply.vue';
+import { replyRecipientOf } from '../components/chatMode/heldCard/heldCardChanges';
 import AgentHeldActionsTray from '../components/chatMode/AgentHeldActionsTray.vue';
 import AgentTestChatSentStatus from '@/features/agents/components/chatMode/AgentTestChatSentStatus.vue';
 import AgentRunHeldActionsModal from '../components/chatMode/AgentRunHeldActionsModal.vue';
 import AgentTestRunEmptyState from '../components/chatMode/AgentTestRunEmptyState.vue';
 import { extractHeldActions } from '../components/chatMode/heldActions';
 import { useAgentHeldActions } from '../components/chatMode/useAgentHeldActions';
+import AgentSafeTestingVariantSwitcher from '../components/chatMode/AgentSafeTestingVariantSwitcher.vue';
+import { installSafeTestingMockReply } from '../components/chatMode/safeTestingMockReply';
+import {
+	safeTestingVariants,
+	syncSafeTestingVariantsFromUrl,
+} from '../components/chatMode/safeTestingVariants';
 import { useAgentSafeTestingFlag } from '../composables/useAgentSafeTestingFlag';
 import AgentVersionHistoryPanel from '../components/VersionHistory/AgentVersionHistoryPanel.vue';
 import {
@@ -206,7 +216,7 @@ import AgentBuildingIndicator from '@/features/ai/instanceAi/components/AgentBui
 import { useMcp, useMCPStore } from '@n8n/frontend-module-mcp';
 import { useAgentCollaborationStore } from '../stores/agentCollaboration.store';
 import { useActivityDetection } from '@/app/composables/useActivityDetection';
-import { buildAgentChangeRequestPrompt } from '../utils/agent-change-request';
+import { buildAgentChangeRequestPrompt, buildPlayAllFixDraft } from '../utils/agent-change-request';
 import {
 	buildAgentFixWithAssistantPrompt,
 	buildPublishWorkflowPrompt,
@@ -950,7 +960,17 @@ let trackAcceptedFixHandoff: (
 ) => void = () => {};
 
 async function onSendPreviewToAssistant(event?: AgentSendToAssistantEvent) {
-	const threadId = effectiveSessionId.value;
+	// Local design exploration: until the n8n Assistant is set up, a Play all fix
+	// opens the Assistant, where setup takes over, as the panel toggle does. The
+	// draft can only be prefilled once the Assistant can answer.
+	if (event && 'draft' in event && !isArtifactMode.value && !instanceAiReady.value) {
+		try {
+			sessionStorage.setItem('N8N_SAFE_TESTING_PENDING_DRAFT', buildPlayAllFixDraft(event.draft));
+		} catch {}
+		void router.push({ name: INSTANCE_AI_VIEW });
+		return;
+	}
+	const threadId = event && 'draft' in event ? event.sessionId : effectiveSessionId.value;
 	if (!threadId || !agentId.value || !projectId.value) return;
 	const targetAgentId = agentId.value;
 	const acceptFixHandoff = () => {
@@ -974,32 +994,39 @@ async function onSendPreviewToAssistant(event?: AgentSendToAssistantEvent) {
 		sessionTitle,
 		...(!event
 			? {}
-			: 'failures' in event
+			: 'draft' in event
 				? {
-						executionId: event.executionId,
 						initialDraft: {
-							text: buildAgentFixWithAssistantPrompt(
-								{
-									projectId: projectId.value,
-									agentId: agentId.value,
-									agentName: agentName.value || undefined,
-									threadId,
-									sessionTitle,
-									...(sessionNumber !== undefined ? { sessionNumber } : {}),
-									executionId: event.executionId,
-									failures: event.failures,
-								},
-								locale,
-							),
+							text: buildPlayAllFixDraft(event.draft),
 							prefillType: 'handoff_agent_change_request',
 						},
 					}
-				: {
-						initialDraft: {
-							text: buildAgentChangeRequestPrompt(event.changeRequest, locale),
-							prefillType: 'handoff_agent_change_request',
-						},
-					}),
+				: 'failures' in event
+					? {
+							executionId: event.executionId,
+							initialDraft: {
+								text: buildAgentFixWithAssistantPrompt(
+									{
+										projectId: projectId.value,
+										agentId: agentId.value,
+										agentName: agentName.value || undefined,
+										threadId,
+										sessionTitle,
+										...(sessionNumber !== undefined ? { sessionNumber } : {}),
+										executionId: event.executionId,
+										failures: event.failures,
+									},
+									locale,
+								),
+								prefillType: 'handoff_agent_change_request',
+							},
+						}
+					: {
+							initialDraft: {
+								text: buildAgentChangeRequestPrompt(event.changeRequest, locale),
+								prefillType: 'handoff_agent_change_request',
+							},
+						}),
 	};
 
 	if (isArtifactMode.value) {
@@ -1227,6 +1254,15 @@ const tasksReloadKey = ref(0);
 const versionHistoryPanel = useTemplateRef<{ refresh: () => Promise<void> }>('versionHistoryPanel');
 const previewChatPage = useTemplateRef<InstanceType<typeof AgentTestChatPage>>('previewChatPage');
 const isSafeTestingEnabled = useAgentSafeTestingFlag();
+// GYM FAKE: scripted replies, only with the explicit demo param `st_mock=1`.
+syncSafeTestingVariantsFromUrl();
+watch(
+	() => safeTestingVariants.mock,
+	(mock) => {
+		if (mock) installSafeTestingMockReply();
+	},
+	{ immediate: true },
+);
 const panelChatMode = computed<'test' | undefined>(() =>
 	isSafeTestingEnabled.value ? 'test' : undefined,
 );
@@ -1548,7 +1584,29 @@ function returnToBuilderFromPreview() {
 	void router.push(agentBuilderHref.value);
 }
 
+// A run from a comparison opens read-only in the side pane. The pane opens for it and closes again
+// when the run closes, if it was closed before.
+const sidePane = useAgentRunSidePane();
+let previewWasOpenBeforeRun: boolean | null = null;
+watch(
+	() => sidePane.openRun.value,
+	(run) => {
+		if (run && previewWasOpenBeforeRun === null) {
+			previewWasOpenBeforeRun = persistedPreviewOpen.value;
+			persistedPreviewOpen.value = true;
+		}
+	},
+);
+function closeRunSidePane() {
+	sidePane.close();
+	if (previewWasOpenBeforeRun === false) persistedPreviewOpen.value = false;
+	previewWasOpenBeforeRun = null;
+}
+onBeforeUnmount(() => sidePane.close());
+
 function closePreviewDock() {
+	sidePane.close();
+	previewWasOpenBeforeRun = null;
 	previewRequest++;
 	persistedPreviewOpen.value = false;
 	showConfiguration.value = false;
@@ -2841,11 +2899,11 @@ watch(
 		// Assistant requests can generate cases, which requires a saved Agent.
 		if (!initialized.value || isUnsaved.value) return;
 		// Keep focus requests pending while the Evals feature flag is off.
-		if (!mainTabOptions.value.some((option) => option.value === 'evals')) return;
+		if (!mainTabOptions.value.some((option) => option.value === 'quality')) return;
 
 		const request = agentEvalsStore.consumeEvalsFocus(agentId.value);
 		if (!request) return;
-		activeMainTab.value = 'evals';
+		activeMainTab.value = 'quality';
 		if (request.generate) void onGenerateEvalCases();
 	},
 	{ immediate: true },
@@ -4112,7 +4170,18 @@ useKeybindings({
 						@resize="onPreviewDockResize"
 						@resizeend="isPreviewDockResizing = false"
 					>
+						<AgentRunSidePane
+							v-if="sidePane.openRun.value"
+							:project-id="projectId"
+							:agent-id="agentId"
+							:thread-id="sidePane.openRun.value.threadId"
+							:transcript="sidePane.openRun.value.transcript"
+							:title="sidePane.openRun.value.title"
+							:agent-name="localConfig?.name || agentName"
+							@close="closeRunSidePane"
+						/>
 						<AgentTestDock
+							v-show="!sidePane.openRun.value"
 							ref="previewDock"
 							:inline="inlineTestChat"
 							:overlay="!!props.artifactPreviewChatTarget"
@@ -4142,6 +4211,7 @@ useKeybindings({
 							:can-delete-session="canDeletePreviewSession"
 							:is-deleting-session="isDeletingSession"
 							:can-send-to-assistant="isArtifactMode ? instanceAiAvailable : instanceAiReady"
+							:can-open-assistant="!isArtifactMode"
 							:dismissed-fix-tool-call-ids="dismissedFixToolCallIds"
 							:before-send="beforePreviewSend"
 							:before-generate="beforeTestScenariosGenerate"
@@ -4169,8 +4239,35 @@ useKeybindings({
 							<template v-if="isSafeTestingEnabled" #header-actions>
 								<AgentTestChatSentStatus :sent-count="heldActionsState.sentCount.value" />
 							</template>
-							<template v-if="isSafeTestingEnabled" #after-reply="{ groupId, toolCalls, complete }">
+							<template
+								v-if="isSafeTestingEnabled"
+								#after-reply="{
+									groupId,
+									toolCalls,
+									complete,
+									replyText,
+									replySource,
+									replyChannel,
+								}"
+							>
+								<AgentHeldCardSimulatedReply
+									v-if="
+										safeTestingVariants.held === 'card' && extractHeldActions(toolCalls).length > 0
+									"
+									:actions="extractHeldActions(toolCalls)"
+									:reply-text="replySource ? replyText : ''"
+									:reply-source="replySource"
+									:reply-id="groupId"
+									:reply-channel="replyChannel"
+									:reply-recipient="replyRecipientOf(toolCalls)"
+									:agent-config="localConfig"
+									:committed="heldActionsState.committedByReply.value[groupId]"
+									:busy="heldActionsState.committingReplyId.value === groupId"
+									:run-disabled="!complete || !effectiveSessionId"
+									@run-actions="heldActionsState.openConfirmModal(groupId, $event)"
+								/>
 								<AgentHeldActionsTray
+									v-else
 									:actions="extractHeldActions(toolCalls)"
 									:committed="heldActionsState.committedByReply.value[groupId]"
 									:busy="heldActionsState.committingReplyId.value === groupId"
@@ -4197,6 +4294,7 @@ useKeybindings({
 				</Teleport>
 			</template>
 		</div>
+		<AgentSafeTestingVariantSwitcher v-if="isSafeTestingEnabled" />
 		<AgentRunHeldActionsModal
 			v-if="isSafeTestingEnabled"
 			v-model:open="heldActionsState.confirmModalOpen.value"

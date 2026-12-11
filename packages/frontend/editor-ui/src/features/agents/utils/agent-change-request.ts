@@ -77,3 +77,15 @@ export function buildAgentChangeRequestPrompt(
 		sanitized,
 	);
 }
+
+/**
+ * Local design exploration: the draft of a failed Play all scenario. The text is
+ * already a full message, so it goes across as is. It is still scrubbed and cut,
+ * because the reason comes from a model that read the test chat.
+ */
+export function buildPlayAllFixDraft(draft: string): string {
+	return scrubSecretsInText(sanitizeDiagnosticText(draft.trim())).slice(
+		0,
+		MAX_CHANGE_REQUEST_LENGTH,
+	);
+}

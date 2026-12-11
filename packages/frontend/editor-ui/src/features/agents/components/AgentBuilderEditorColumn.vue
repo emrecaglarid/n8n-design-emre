@@ -48,7 +48,8 @@ import AgentGuardrailsSection from './AgentGuardrailsSection.vue';
 import AgentSubAgentsPanel from './AgentSubAgentsPanel.vue';
 import AgentBuilderTabPanel from './AgentBuilderTabPanel.vue';
 import AgentPanel from './AgentPanel.vue';
-import AgentEvalsSection from './AgentEvalsSection.vue';
+import AgentQualitySection from './AgentQualitySection.vue';
+import AgentQualitySettingsPanel from '@/features/agents/components/quality/AgentQualitySettingsPanel.vue';
 import AgentTestButton from './AgentTestButton.vue';
 import AgentSetupTasks from './AgentSetupTasks/AgentSetupTasks.vue';
 import AgentSkillsSection from './AgentSkillsSection.vue';
@@ -216,7 +217,7 @@ const agentInfoPanel = ref<InstanceType<typeof AgentInfoPanel>>();
 const agentTriggersSection = ref<InstanceType<typeof AgentTriggersSection>>();
 
 function onMainTabSelect(tab: AgentBuilderMainTab['value']) {
-	if (tab !== 'evals') {
+	if (tab !== 'quality') {
 		agentTelemetry.trackClickedAgentsTab({
 			agentId: props.agentId,
 			name: tab === 'agent' ? 'build' : tab,
@@ -629,6 +630,7 @@ defineExpose({ onSetupTaskAction });
 								@update:collect-traces="emit('update:collect-traces', $event)"
 							/>
 						</N8nCard>
+						<AgentQualitySettingsPanel />
 						<AgentAdvancedPanel
 							:config="localConfig"
 							:disabled="childrenDisabled"
@@ -639,17 +641,15 @@ defineExpose({ onSetupTaskAction });
 				</AgentBuilderTabPanel>
 
 				<AgentBuilderTabPanel
-					v-else-if="activeMainTab === 'evals'"
-					data-testid="agent-evals-tab-content"
+					v-else-if="activeMainTab === 'quality'"
+					data-testid="agent-quality-tab-content"
 				>
-					<AgentEvalsSection
+					<AgentQualitySection
 						:project-id="projectId"
 						:agent-id="agentId"
-						:agent-unsaved="agentUnsaved"
-						:disabled="childrenDisabled"
-						:can-run="canExecuteAgent"
-						:generating="generatingEvalCases"
-						@generate="emit('generate-eval-cases')"
+						:agent-name="props.localConfig?.name ?? props.agent?.name"
+						:config="props.localConfig"
+						@update:config="emit('update:config', $event)"
 					/>
 				</AgentBuilderTabPanel>
 			</div>

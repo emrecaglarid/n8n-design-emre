@@ -22,11 +22,6 @@ vi.mock('@n8n/i18n', async (importOriginal) => ({
 	useI18n: () => ({ baseText: (key: string) => `mocked-${key}` }),
 }));
 
-const evalsFlag = ref(false);
-vi.mock('@/features/ai/evaluation.ee/composables/useAgentEvalsFlag', () => ({
-	useAgentEvalsFlag: () => evalsFlag,
-}));
-
 const setup = () => useAgentBuilderMainTabs({ executionsCount: computed(() => 0) });
 
 const tabValues = () => setup().mainTabOptions.value.map((tab) => tab.value);
@@ -34,7 +29,6 @@ const tabValues = () => setup().mainTabOptions.value.map((tab) => tab.value);
 describe('useAgentBuilderMainTabs', () => {
 	beforeEach(() => {
 		route.query = {};
-		evalsFlag.value = false;
 		replace.mockClear();
 	});
 
@@ -57,69 +51,31 @@ describe('useAgentBuilderMainTabs', () => {
 		expect(mainTabOptions.value.find((tab) => tab.value === 'sessions')?.icon).toBeUndefined();
 	});
 
-	describe('flag gating', () => {
-		it('omits the evals tab entirely when the flag is off', () => {
-			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings']);
+	describe('quality tab', () => {
+		it('places the Quality tab before Settings', () => {
+			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'quality', 'settings']);
 		});
 
-		it('appends the evals tab after settings when the flag is on', () => {
-			evalsFlag.value = true;
-
-			expect(tabValues()).toEqual(['agent', 'knowledge', 'sessions', 'settings', 'evals']);
-		});
-
-		it('reacts to the flag resolving after the first frame', async () => {
-			const { mainTabOptions } = setup();
-			expect(mainTabOptions.value.map((tab) => tab.value)).not.toContain('evals');
-
-			// PostHog resolves asynchronously, so the tab row has to pick it up
-			// rather than being computed once at setup.
-			evalsFlag.value = true;
-			await nextTick();
-
-			expect(mainTabOptions.value.map((tab) => tab.value)).toContain('evals');
-		});
-	});
-
-	describe('section query param', () => {
-		it('round-trips evals through the query param like the sibling tabs', async () => {
-			evalsFlag.value = true;
+		it('round-trips quality through the query param, and closes an open comparison', async () => {
+			route.query = { section: 'quality', comparison: 'cmp-1' };
 			const { activeMainTab } = setup();
 
-			activeMainTab.value = 'evals';
+			activeMainTab.value = 'settings';
 			await nextTick();
 
-			expect(replace).toHaveBeenCalledWith({ query: { section: 'evals' } });
-			expect(activeMainTab.value).toBe('evals');
+			expect(replace).toHaveBeenCalledWith({
+				query: { section: 'settings', comparison: undefined },
+			});
+			expect(activeMainTab.value).toBe('settings');
 		});
 
-		it('selects the evals tab from a deep link when the flag is on', () => {
-			evalsFlag.value = true;
+		it('opens Quality for an old evals deep link', () => {
 			route.query = { section: 'evals' };
 
-			expect(setup().activeMainTab.value).toBe('evals');
+			expect(setup().activeMainTab.value).toBe('quality');
 		});
 
-		it('falls back to the agent tab for an evals deep link while the flag is off', () => {
-			route.query = { section: 'evals' };
-
-			// Selecting a tab that is absent from the row would leave the row with
-			// nothing highlighted, so an unreachable deep link collapses to default.
-			expect(setup().activeMainTab.value).toBe('agent');
-		});
-
-		it('honours an evals deep link once a late-resolving flag turns on', async () => {
-			route.query = { section: 'evals' };
-			const { activeMainTab } = setup();
-			expect(activeMainTab.value).toBe('agent');
-
-			evalsFlag.value = true;
-			await nextTick();
-
-			expect(activeMainTab.value).toBe('evals');
-		});
-
-		it('leaves the sibling tabs unaffected by the flag', () => {
+		it('selects the sessions tab from its own deep link', () => {
 			route.query = { section: EXECUTIONS_SECTION_KEY };
 
 			expect(setup().activeMainTab.value).toBe('sessions');

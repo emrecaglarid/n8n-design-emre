@@ -1,7 +1,6 @@
 import { createTestingPinia } from '@pinia/testing';
 import { useTypeAvailabilityPoliciesStore } from '@n8n/frontend-module-type-availability-policies';
 import { useSettingsStore } from '@n8n/stores/settings.store';
-import { useAgentEvalsStore } from '../agentEvals.store';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { TELEMETRY_EVENT } from '@n8n/telemetry';
@@ -129,6 +128,19 @@ vi.mock('../components/AgentCapabilitiesSection.vue', () => ({
 	},
 }));
 
+// The Improve tab and its settings read their own stores. These tests cover the column only.
+vi.mock('../components/AgentQualitySection.vue', () => ({
+	default: {
+		name: 'AgentQualitySection',
+		template: '<div />',
+		props: ['projectId', 'agentId', 'agentName', 'config'],
+	},
+}));
+
+vi.mock('../components/quality/AgentQualitySettingsPanel.vue', () => ({
+	default: { name: 'AgentQualitySettingsPanel', template: '<div />' },
+}));
+
 vi.mock('../components/AgentTriggersSection.vue', () => ({
 	default: { name: 'AgentTriggersSection', props: ['validationIssues'], template: '<div />' },
 }));
@@ -253,22 +265,6 @@ vi.mock('../views/AgentSessionsListView.vue', () => ({
 // First mount of this SFC eats the Vite transform cost; give it headroom.
 vi.setConfig({ testTimeout: 30_000 });
 
-/**
- * The Evals tab renders the real `AgentEvalsSection`, which reads the eval store.
- * A bare `createTestingPinia` stubs every store function to return `undefined`, so
- * the reads it makes on mount have to be given the shapes it expects — otherwise
- * this file fails on an uncaught error from a component it is not even testing.
- */
-function createPiniaWithEvalStore() {
-	const pinia = createTestingPinia({ createSpy: vi.fn });
-	const evals = useAgentEvalsStore();
-	vi.mocked(evals.getDatasets).mockReturnValue([]);
-	vi.mocked(evals.isLoaded).mockReturnValue(true);
-	vi.mocked(evals.fetchDatasets).mockResolvedValue([]);
-	vi.mocked(evals.isStartingRun).mockReturnValue(false);
-	return pinia;
-}
-
 async function mountColumn(
 	overrides: Partial<{
 		activeMainTab: AgentBuilderMainTab['value'];
@@ -289,7 +285,7 @@ async function mountColumn(
 	const { default: AgentBuilderEditorColumn } = await import(
 		'../components/AgentBuilderEditorColumn.vue'
 	);
-	const pinia = createPiniaWithEvalStore();
+	const pinia = createTestingPinia({ createSpy: vi.fn });
 	vi.mocked(useSettingsStore().isAgentModuleActive).mockReturnValue(
 		overrides.humanReviewEnabled ?? false,
 	);
@@ -532,13 +528,13 @@ describe('AgentBuilderEditorColumn', () => {
 		).toBe('outline');
 	});
 
-	it('keeps initialization, programmatic tab changes, and Evals telemetry silent', async () => {
+	it('keeps initialization, programmatic tab changes, and Improve telemetry silent', async () => {
 		const wrapper = await mountColumn({ activeMainTab: 'knowledge' });
 		await wrapper.setProps({ activeMainTab: 'settings' });
-		wrapper.getComponent({ name: 'N8nTabs' }).vm.$emit('update:modelValue', 'evals');
+		wrapper.getComponent({ name: 'N8nTabs' }).vm.$emit('update:modelValue', 'quality');
 
 		expect(track).not.toHaveBeenCalled();
-		expect(wrapper.emitted('update:activeMainTab')).toEqual([['evals']]);
+		expect(wrapper.emitted('update:activeMainTab')).toEqual([['quality']]);
 	});
 
 	it('renders Build, Knowledge, Sessions, and Settings tabs without Raw', async () => {
@@ -597,23 +593,13 @@ describe('AgentBuilderEditorColumn', () => {
 		['knowledge', 'agent-knowledge-tab-content'],
 		['sessions', 'agent-sessions-tab-content'],
 		['settings', 'agent-settings-tab-content'],
-		['evals', 'agent-evals-tab-content'],
+		['quality', 'agent-quality-tab-content'],
 	] as const)('renders the %s tab through the shared tab panel', async (activeMainTab, testId) => {
 		const wrapper = await mountColumn({ activeMainTab });
 
 		const panels = wrapper.findAllComponents({ name: 'AgentBuilderTabPanel' });
 		expect(panels).toHaveLength(1);
 		expect(panels[0].attributes('data-testid')).toBe(testId);
-	});
-
-	it('forwards the evals generate request to the host', async () => {
-		const wrapper = await mountColumn({ activeMainTab: 'evals' });
-
-		// The shell owns no generation flow yet, so the request has to reach the
-		// host rather than being emitted into nothing.
-		wrapper.getComponent({ name: 'AgentEvalsSection' }).vm.$emit('generate');
-
-		expect(wrapper.emitted('generate-eval-cases')).toHaveLength(1);
 	});
 
 	it('forwards the auto-applied-default meta from AgentInfoPanel to the host', async () => {
@@ -647,17 +633,9 @@ describe('AgentBuilderEditorColumn', () => {
 		expect(wrapper.emitted('draft:config')).toHaveLength(1);
 	});
 
-	it('disables the evals CTA for a read-only agent', async () => {
-		const wrapper = await mountColumn({ activeMainTab: 'evals', canEditAgent: false });
-
-		expect(wrapper.getComponent({ name: 'AgentEvalsSection' }).props('disabled')).toBe(true);
-	});
-
-	// The eval routes are agent-scoped, so the section can't read anything unless
-	// it is told which agent to read.
-	it('gives the evals section the agent it should read', async () => {
-		const wrapper = await mountColumn({ activeMainTab: 'evals' });
-		const section = wrapper.getComponent({ name: 'AgentEvalsSection' });
+	it('gives the Improve section the agent it should read', async () => {
+		const wrapper = await mountColumn({ activeMainTab: 'quality' });
+		const section = wrapper.getComponent({ name: 'AgentQualitySection' });
 
 		expect(section.props('projectId')).toBe('project-1');
 		expect(section.props('agentId')).toBe('agent-1');
